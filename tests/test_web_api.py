@@ -200,6 +200,12 @@ def test_build_charts_is_json_with_every_section(charts_service):
     assert set(analemma["points"][0]) == {"date", "elevation", "equation_of_time"}
     # The analemma's year is the provider's own (today's), not the pinned date's.
     assert analemma["points"][0]["date"].endswith("-01-01")
+    # Its seasons turn on that same year's solstices and equinoxes.
+    year = analemma["points"][0]["date"][:4]
+    seasons = analemma["seasons"]
+    assert list(seasons) == ["spring", "summer", "fall", "winter"]
+    assert [date[:4] for date in seasons.values()] == [year] * 4
+    assert [date[5:7] for date in seasons.values()] == ["03", "06", "09", "12"]
     assert 12 < analemma["equation_of_time"] < 13  # early October: sun ~12.5 min early
 
 

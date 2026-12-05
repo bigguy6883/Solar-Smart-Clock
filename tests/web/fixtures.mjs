@@ -132,6 +132,7 @@ const CHARTS = {
       equation_of_time: round(equationOfTime(week * 7), 2),
     })),
     equation_of_time: 12.733333333333348,
+    seasons: { spring: "2026-03-20", summer: "2026-06-21", fall: "2026-09-23", winter: "2026-12-21" },
   },
 };
 

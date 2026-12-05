@@ -41,6 +41,22 @@ test("dots are placed and coloured by the TFT's rules", () => {
   ]);
 });
 
+test("seasons turn at the solstices and equinoxes, not at month ends", () => {
+  const data = samplePage();
+  data.charts.analemma.points = [
+    { date: "2026-03-19", elevation: 55, equation_of_time: -6 },
+    { date: "2026-03-20", elevation: 55, equation_of_time: -3 },
+    { date: "2026-12-05", elevation: 55, equation_of_time: 3 },
+    { date: "2026-12-21", elevation: 55, equation_of_time: 6 },
+  ];
+  assertShows(render(data, NOW), [
+    '<circle cx="100" cy="95" r="2" style="fill:var(--accent-cool)"/>',
+    '<circle cx="110" cy="95" r="2" style="fill:var(--accent-green)"/>',
+    '<circle cx="130" cy="95" r="2" style="fill:var(--accent-warm)"/>',
+    '<circle cx="140" cy="95" r="2" style="fill:var(--accent-cool)"/>',
+  ]);
+});
+
 test("today's dot is the last sample less than a week away", () => {
   const data = samplePage();
   data.charts.analemma.points = [

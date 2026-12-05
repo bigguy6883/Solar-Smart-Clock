@@ -3,8 +3,20 @@
 import datetime
 from PIL import Image, ImageDraw
 
+from ..data.lunar import SolsticeEquinox
 from .base import BaseView, UPDATE_HOURLY, FontSize
 from .colors import WHITE, ORANGE
+
+
+def season_of(day: datetime.date, dates: SolsticeEquinox) -> str:
+    """The astronomical season of a day, turning at its year's solstices and equinoxes."""
+    if dates.spring_equinox <= day < dates.summer_solstice:
+        return "spring"
+    if dates.summer_solstice <= day < dates.fall_equinox:
+        return "summer"
+    if dates.fall_equinox <= day < dates.winter_solstice:
+        return "fall"
+    return "winter"
 
 
 class AnalemmaView(BaseView):
@@ -83,6 +95,7 @@ class AnalemmaView(BaseView):
         # Draw the figure-8 with seasonal colors
         today = datetime.date.today()
         today_point = None
+        dates = self.providers.lunar.get_solstice_equinox(points[0].date.year)
 
         for i, point in enumerate(points):
             # Map equation of time (-15 to +15 min) to x
@@ -93,16 +106,7 @@ class AnalemmaView(BaseView):
             elev_normalized = (point.elevation - 55) / 47  # Center on 55°, span 47°
             y_pos = center_y - int(elev_normalized * scale_y)
 
-            # Determine season color
-            month = point.date.month
-            if 3 <= month <= 5:
-                color = seasons["spring"]
-            elif 6 <= month <= 8:
-                color = seasons["summer"]
-            elif 9 <= month <= 11:
-                color = seasons["fall"]
-            else:
-                color = seasons["winter"]
+            color = seasons[season_of(point.date, dates)]
 
             # Draw point
             draw.ellipse([(x - 2, y_pos - 2), (x + 2, y_pos + 2)], fill=color)

@@ -15,7 +15,8 @@ from solar_clock.views.daylength import DayLengthView
 from solar_clock.views.colors import MOON_YELLOW
 from solar_clock.views.moon import MoonView
 from solar_clock.views.solar import SolarView
-from solar_clock.views.analemma import AnalemmaView
+from solar_clock.data.lunar import SolsticeEquinox
+from solar_clock.views.analemma import AnalemmaView, season_of
 
 
 class TestViewManager:
@@ -415,6 +416,29 @@ class TestAnalemmaView:
 
         image = view.render(7, 9)
         assert image is not None
+
+
+@pytest.mark.parametrize(
+    "day, season",
+    [
+        (datetime.date(2026, 1, 8), "winter"),
+        (datetime.date(2026, 3, 19), "winter"),
+        (datetime.date(2026, 3, 20), "spring"),
+        (datetime.date(2026, 6, 21), "summer"),
+        (datetime.date(2026, 9, 23), "fall"),
+        (datetime.date(2026, 12, 5), "fall"),
+        (datetime.date(2026, 12, 21), "winter"),
+        (datetime.date(2026, 12, 31), "winter"),
+    ],
+)
+def test_analemma_seasons_turn_at_the_solstices_and_equinoxes(day, season):
+    dates = SolsticeEquinox(
+        spring_equinox=datetime.date(2026, 3, 20),
+        summer_solstice=datetime.date(2026, 6, 21),
+        fall_equinox=datetime.date(2026, 9, 23),
+        winter_solstice=datetime.date(2026, 12, 21),
+    )
+    assert season_of(day, dates) == season
 
 
 def test_weather_description_truncation_uses_binary_search():

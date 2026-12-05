@@ -308,6 +308,10 @@ class WebDataService:
         """The year's noon sun positions and today's equation of time (AnalemmaView)."""
         if not self._lunar.available:
             return None
+        points = self._lunar.get_analemma_data()
+        # The points are the provider's own year (today's), so are its seasons.
+        year = points[0].date.year if points else datetime.date.today().year
+        dates = self._lunar.get_solstice_equinox(year)
         return {
             "points": [
                 {
@@ -315,7 +319,13 @@ class WebDataService:
                     "elevation": round(point.elevation, 2),
                     "equation_of_time": round(point.equation_of_time, 2),
                 }
-                for point in self._lunar.get_analemma_data()
+                for point in points
             ],
             "equation_of_time": self._lunar.get_equation_of_time(today),
+            "seasons": {
+                "spring": dates.spring_equinox.isoformat(),
+                "summer": dates.summer_solstice.isoformat(),
+                "fall": dates.fall_equinox.isoformat(),
+                "winter": dates.winter_solstice.isoformat(),
+            },
         }

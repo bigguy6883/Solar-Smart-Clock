@@ -21,9 +21,11 @@ const SEASONS = [
   ["Wi", "winter", "var(--accent-cool)"],
 ];
 
-function seasonColor(isoDay) {
-  const month = Number(isoDay.slice(5, 7));
-  const index = month >= 3 && month <= 5 ? 0 : month >= 6 && month <= 8 ? 1 : month >= 9 && month <= 11 ? 2 : 3;
+// As on the TFT, seasons turn at the year's solstices and equinoxes. ISO dates
+// compare correctly as strings.
+function seasonColor(isoDay, seasons) {
+  const { spring, summer, fall, winter } = seasons;
+  const index = isoDay < spring ? 3 : isoDay < summer ? 0 : isoDay < fall ? 1 : isoDay < winter ? 2 : 3;
   return SEASONS[index][2];
 }
 
@@ -49,7 +51,7 @@ function diagram(charts, today) {
   // No answer yet draws the bare axes; an answer without analemma data says so.
   const body = charts && !charts.analemma
     ? `<text class="chart-message" x="${CX}" y="${CY - 30}" text-anchor="middle">Data unavailable</text>`
-    : dots(points, today);
+    : dots(points, charts?.analemma?.seasons, today);
   // The TFT prints the season labels at fixed heights, where a figure that
   // reaches them is drawn over them. Here they move clear of it instead, and
   // the picture grows to fit.
@@ -68,12 +70,12 @@ function diagram(charts, today) {
     </svg>`;
 }
 
-function dots(points, today) {
+function dots(points, seasons, today) {
   let nearest = null;
   const circles = points.map((point) => {
     // As on the TFT, the last sample within a week of today is "today".
     if (Math.abs(daysBetween(point.date, today)) < 7) nearest = point;
-    return `<circle cx="${n(xAt(point.equation_of_time))}" cy="${n(yAt(point.elevation))}" r="2" style="fill:${seasonColor(point.date)}"/>`;
+    return `<circle cx="${n(xAt(point.equation_of_time))}" cy="${n(yAt(point.elevation))}" r="2" style="fill:${seasonColor(point.date, seasons)}"/>`;
   });
   const todayDot = nearest
     ? `<circle cx="${n(xAt(nearest.equation_of_time))}" cy="${n(yAt(nearest.elevation))}" r="6" style="fill:var(--text-primary);stroke:var(--accent-sun)"/>`
