@@ -49,15 +49,17 @@ Navigate between nine views using touchscreen swipes or the < > buttons:
 ### 1. Clone Repository
 ```bash
 cd ~
-git clone https://github.com/bigguy6883/Solar-Smart-Clock.git solar-clock
-cd solar-clock
+git clone https://github.com/bigguy6883/Solar-Smart-Clock.git
+cd Solar-Smart-Clock
 ```
 
 ### 2. Install Dependencies
+`evdev` is only needed for the touchscreen; leave it off on a machine without one.
 ```bash
 sudo apt-get update
-sudo apt-get install -y python3-pip python3-pil python3-requests
-pip3 install --break-system-packages astral ephem
+sudo apt-get install -y python3-venv
+python3 -m venv venv
+./venv/bin/pip install -r requirements.txt evdev
 ```
 
 ### 3. Configure
@@ -101,10 +103,11 @@ sudo chmod 600 /etc/solar-clock/secrets
 
 ### 5. Run
 ```bash
-python3 -m solar_clock
+./venv/bin/python -m solar_clock
 ```
 
 ### 6. Install as Service (Optional)
+The unit file expects the clone at `/home/pi/Solar-Smart-Clock` and runs as user `pi`; edit `User`, `WorkingDirectory` and `ExecStart` if yours differ.
 ```bash
 sudo cp solar-clock.service /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -116,20 +119,30 @@ sudo systemctl start solar-clock
 
 ### config.json
 
-| Section | Setting | Default | Description |
-|---------|---------|---------|-------------|
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
 | `location.name` | string | "Unknown" | City name displayed on views |
+| `location.region` | string | "Unknown" | Region shown with the city name |
 | `location.timezone` | string | "UTC" | Timezone for calculations |
 | `location.latitude` | float | 0.0 | Latitude (-90 to 90) |
 | `location.longitude` | float | 0.0 | Longitude (-180 to 180) |
 | `display.width` | int | 480 | Display width in pixels |
 | `display.height` | int | 320 | Display height in pixels |
 | `display.framebuffer` | string | "/dev/fb1" | Framebuffer device |
+| `display.nav_bar_height` | int | 40 | Height of the < > button bar at the bottom, for tap detection |
 | `http_server.enabled` | bool | true | Enable HTTP API |
 | `http_server.port` | int | 8080 | HTTP server port |
 | `http_server.bind_address` | string | "127.0.0.1" | Bind address (localhost only by default) |
+| `http_server.rate_limit_per_second` | int | 10 | Requests allowed per second (all clients combined) |
 | `weather.update_interval_seconds` | int | 900 | Weather refresh interval |
 | `weather.units` | string | "imperial" | Temperature units (imperial/metric) |
+| `air_quality.update_interval_seconds` | int | 1800 | Air quality refresh interval |
+| `touch.enabled` | bool | true | Enable touchscreen input |
+| `touch.device` | string | "/dev/input/event0" | Touchscreen input device |
+| `touch.swipe_threshold` | int | 80 | Pixels of travel that count as a swipe |
+| `touch.tap_timeout` | float | 0.4 | Longest press (seconds) that counts as a tap |
+| `appearance.default_view` | int | 0 | View shown at startup (0 = Clock … 8 = Analog Clock) |
+| `appearance.theme_mode` | string | "auto" | `auto` (day/night by sun), `day`, or `night` |
 
 ### Environment Variables
 
@@ -149,6 +162,8 @@ The clock runs an HTTP server for remote control and screenshots.
 | `GET /next` | Navigate to next view |
 | `GET /prev` | Navigate to previous view |
 | `GET /view` | Get current view name and index |
+| `GET /theme` | Current theme mode and whether it is day or night |
+| `GET /theme/<mode>` | Set theme mode: `auto`, `day`, or `night` |
 | `GET /health` | Health check (returns "OK") |
 | `GET /` | The web page |
 | `GET /api/now` | JSON behind the web page (read-only) |
@@ -218,7 +233,7 @@ sudo reboot
 ## Project Structure
 
 ```
-solar-clock/
+Solar-Smart-Clock/
 ├── solar_clock/
 │   ├── __init__.py
 │   ├── main.py              # Entry point
@@ -238,7 +253,10 @@ solar-clock/
 │       ├── clock.py         # Clock view
 │       ├── weather.py       # Weather view
 │       └── ...              # Other views
-├── tests/                   # Unit tests
+├── tests/                   # Unit tests (tests/web/ holds the JavaScript tests)
+├── tools/                   # Screenshot, web preview, icon and touch-test helpers
+├── docs/                    # Design specs and implementation plans
+├── solar-clock.service      # systemd unit
 ├── config.example.json      # Configuration template
 ├── requirements.txt         # Dependencies
 └── README.md
@@ -313,7 +331,7 @@ mypy solar_clock
 - Run as root or add user to `input` group
 
 ### Weather not updating
-- Verify API key is set: `echo $OPENWEATHER_API_KEY`
+- Verify the API key is in `/etc/solar-clock/secrets` (the service reads it from there, so it won't show in your shell). The log says `OPENWEATHER_API_KEY not set` when it is missing
 - Check network connectivity
 - View logs: `journalctl -u solar-clock | grep -i weather`
 
@@ -326,7 +344,7 @@ mypy solar_clock
 
 - **API Key**: Stored in `/etc/solar-clock/secrets` with restricted permissions
 - **HTTP Server**: Binds to localhost by default; enable network access explicitly
-- **Service**: Runs with reduced privileges (`NoNewPrivileges`, `ProtectSystem`)
+- **Service**: Runs as user `pi` with `NoNewPrivileges` and a read-only home (`ProtectHome=read-only`); `ProtectSystem` is off so it can reach the framebuffer
 
 ## License
 
