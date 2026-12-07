@@ -198,3 +198,15 @@ test("the vertical axis reaches past any dot outside it, by a dot's radius", () 
   ];
   assertShows(render(data, NOW), ['<line class="axis" x1="120" y1="7.2" x2="120" y2="202.3"/>']);
 });
+
+test("the boxes give today's solar noon, average noon and noon height", () => {
+  assertShows(render(samplePage(), NOW), ["Noon 12:45 (avg 12:57)", "Noon 43.6° · year 26–73°"]);
+});
+
+test("without today's numbers the boxes leave the noon lines out", () => {
+  const data = samplePage();
+  data.charts.analemma.today = null;
+  const html = render(data, NOW);
+  assert.ok(!html.includes("Noon "));
+  assert.ok(!html.includes("undefined"));
+});

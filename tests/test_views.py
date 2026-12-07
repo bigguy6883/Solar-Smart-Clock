@@ -1,5 +1,6 @@
 """Tests for views."""
 
+import dataclasses
 import datetime
 import pytest
 from unittest.mock import MagicMock, patch
@@ -21,11 +22,15 @@ from solar_clock.views.analemma import (
     AnalemmaView,
     dot_x,
     dot_y,
+    noon_height_text,
+    noon_times_text,
     offset_label,
     season_of,
     vertical_axis_span,
 )
 from solar_clock.data.lunar import AnalemmaPoint
+from solar_clock.data.analemma_today import AnalemmaToday
+from zoneinfo import ZoneInfo
 
 
 class TestViewManager:
@@ -533,6 +538,58 @@ def test_no_ring_without_todays_numbers(sample_config, mock_providers):
     ring = (dot_x(5.2, 120, 50), dot_y(35.5, 140, 170))
     assert image.getpixel(ring) != view.get_theme().text_primary
     assert "5 min" not in [text for _, text in texts]
+
+
+NY = ZoneInfo("America/New_York")
+DEC_7 = AnalemmaToday(
+    equation_of_time=8.13,
+    solar_noon=datetime.datetime(2026, 12, 7, 12, 29, 10, tzinfo=NY),
+    average_noon=datetime.datetime(2026, 12, 7, 12, 37, 18, tzinfo=NY),
+    noon_elevation=32.45,
+    year_low=31.9,
+    year_high=78.72,
+)
+
+
+def test_noon_times_text():
+    assert noon_times_text(DEC_7) == "Noon 12:29 (avg 12:37)"
+
+
+def test_noon_times_text_in_summer_time():
+    june = dataclasses.replace(
+        DEC_7,
+        solar_noon=datetime.datetime(2026, 6, 21, 13, 34, 30, tzinfo=NY),
+        average_noon=datetime.datetime(2026, 6, 21, 13, 36, 20, tzinfo=NY),
+    )
+    assert noon_times_text(june) == "Noon 1:34 (avg 1:36)"
+
+
+def test_noon_height_text():
+    assert noon_height_text(DEC_7) == "Noon 32.5° · year 32–79°"
+
+
+def test_boxes_show_todays_noon(sample_config, mock_providers):
+    # Mock noon 12:30, 5.2 min early, noon sun 35.5°, weekly dots 31.6°–78.4°.
+    _, texts = _drawn_texts(_analemma_view(sample_config, mock_providers, 5.2))
+    drawn = [text for _, text in texts]
+    assert "Noon 12:30 (avg 12:35)" in drawn
+    assert "Noon 35.5° · year 32–78°" in drawn
+
+
+def test_boxes_leave_out_noon_without_todays_numbers(sample_config, mock_providers):
+    view = _analemma_view(sample_config, mock_providers, 5.2)
+    mock_providers.solar.get_sun_times.return_value = None
+    _, texts = _drawn_texts(view)
+    assert not [text for _, text in texts if text.startswith("Noon")]
+
+
+def test_legend_stays_above_the_nav_bar(sample_config, mock_providers):
+    view = _analemma_view(sample_config, mock_providers, 5.2)
+    image, texts = _drawn_texts(view)
+    draw = ImageDraw.Draw(image)
+    (x, y) = next(xy for xy, text in texts if text == "Legend:")
+    bottom = draw.textbbox((x, y), "Legend:", font=view.get_font(12))[3]
+    assert bottom <= view.content_height
 
 
 def test_vertical_axis_keeps_its_span_when_the_dots_fit_inside():

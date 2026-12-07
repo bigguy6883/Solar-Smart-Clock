@@ -1,6 +1,6 @@
 // Analemma view: mirrors solar_clock/views/analemma.py.
 
-import { fixed } from "../format.js";
+import { fixed, time12Bare } from "../format.js";
 import { n } from "../svg.js";
 import { namedColors } from "../theme.js";
 
@@ -53,8 +53,8 @@ export function render(data, now) {
   <div class="row wide">
     ${diagram(charts)}
     <div class="analemma-info">
-      ${todayPanel(charts?.analemma)}
-      ${sunPathPanel(data.sun?.position)}
+      ${todayPanel(charts?.analemma, data.location.timezone)}
+      ${sunPathPanel(data.sun?.position, charts?.analemma?.today)}
       ${legend()}
     </div>
   </div>
@@ -121,19 +121,26 @@ function todayMark(analemma) {
   return `${offset}<circle cx="${n(x)}" cy="${n(y)}" r="${RING_R}" style="fill:var(--text-primary);stroke:var(--accent-sun)"/>`;
 }
 
-function todayPanel(analemma) {
+function todayPanel(analemma, timeZone) {
   const minutes = analemma?.equation_of_time;
   const body = minutes
     ? `<span class="label">Sun is</span><span class="value big sun">${fixed(Math.abs(minutes), 1)} min</span><span class="secondary">${minutes > 0 ? "early" : "late"}</span>`
     : "";
-  return `<section class="panel boxed"><h3 class="panel-title">Today</h3>${body}</section>`;
+  const today = analemma?.today;
+  const noon = today
+    ? `<span class="secondary small">Noon ${time12Bare(today.solar_noon, timeZone)} (avg ${time12Bare(today.average_noon, timeZone)})</span>`
+    : "";
+  return `<section class="panel boxed"><h3 class="panel-title">Today</h3>${body}${noon}</section>`;
 }
 
-function sunPathPanel(position) {
+function sunPathPanel(position, today) {
   const body = position
     ? `<span class="value big sun">${position.elevation > 45 ? "high" : "low"}</span><span class="secondary">${fixed(position.elevation, 1)}° S</span>`
     : "";
-  return `<section class="panel boxed"><h3 class="panel-title">Sun path</h3>${body}</section>`;
+  const noon = today
+    ? `<span class="secondary small">Noon ${fixed(today.noon_elevation, 1)}° · year ${fixed(today.year_low, 0)}–${fixed(today.year_high, 0)}°</span>`
+    : "";
+  return `<section class="panel boxed"><h3 class="panel-title">Sun path</h3>${body}${noon}</section>`;
 }
 
 function legend() {

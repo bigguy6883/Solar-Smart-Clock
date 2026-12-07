@@ -48,6 +48,19 @@ def dot_x(minutes: float, center_x: int, scale_x: int) -> int:
     return center_x + int(minutes / MINUTES_SPAN * scale_x)
 
 
+def noon_times_text(today: AnalemmaToday) -> str:
+    """Today's solar noon and the average one, as clock times."""
+    return f"Noon {today.solar_noon:%-I:%M} (avg {today.average_noon:%-I:%M})"
+
+
+def noon_height_text(today: AnalemmaToday) -> str:
+    """The noon sun's height today, against the year's range."""
+    return (
+        f"Noon {today.noon_elevation:.1f}° · "
+        f"year {today.year_low:.0f}–{today.year_high:.0f}°"
+    )
+
+
 def offset_label(minutes: float) -> Optional[str]:
     """Today's offset in whole minutes, or None when that reads 0."""
     text = f"{abs(minutes):.0f} min"
@@ -89,7 +102,7 @@ class AnalemmaView(BaseView):
         self._render_analemma_diagram(draw, 45, today)
 
         # Info panel (right side)
-        self._render_info_panel(draw, 45)
+        self._render_info_panel(draw, 45, today)
 
     def _today_numbers(self) -> Optional[AnalemmaToday]:
         """Today's solar noon, offset and noon height, if they can be worked out."""
@@ -222,23 +235,37 @@ class AnalemmaView(BaseView):
             outline=theme.accent_sun,
         )
 
-    def _render_info_panel(self, draw: ImageDraw.ImageDraw, y: int) -> None:
+    def _render_info_panel(
+        self, draw: ImageDraw.ImageDraw, y: int, today: Optional[AnalemmaToday]
+    ) -> None:
         """Render the info panel on the right side."""
+        x = 250
+        extra = 17  # Room each box gains for one 12 px line of today's noon
+        today_bottom = y + 90 + extra
+        self._render_today_box(draw, x, y, today_bottom, today)
+        sun_top = today_bottom + 10
+        sun_bottom = sun_top + 75 + extra
+        self._render_sun_path_box(draw, x, sun_top, sun_bottom, today)
+        self._render_legend(draw, x, sun_bottom + 10)
+
+    def _render_today_box(
+        self,
+        draw: ImageDraw.ImageDraw,
+        x: int,
+        top: int,
+        bottom: int,
+        today: Optional[AnalemmaToday],
+    ) -> None:
+        """How early or late the sun is, and today's solar and average noon."""
         theme = self.get_theme()
         font = self.get_font(14)
-        font_large = self.get_bold_font(24)
-        font_small = self.get_font(12)
-
-        x = 250
-
-        # Today box
         draw.rectangle(
-            ((x, y), (self.width - 10, y + 90)),
+            ((x, top), (self.width - 10, bottom)),
             fill=theme.background_panel,
             outline=theme.outline,
         )
         draw.text(
-            (x + 10, y + 5),
+            (x + 10, top + 5),
             "Today",
             fill=theme.text_primary,
             font=self.get_bold_font(16),
@@ -249,24 +276,43 @@ class AnalemmaView(BaseView):
             if eot:
                 sign = "early" if eot > 0 else "late"
                 draw.text(
-                    (x + 10, y + 25), "Sun is", fill=theme.text_tertiary, font=font
+                    (x + 10, top + 25), "Sun is", fill=theme.text_tertiary, font=font
                 )
                 draw.text(
-                    (x + 10, y + 42),
+                    (x + 10, top + 42),
                     f"{abs(eot):.1f} min",
                     fill=theme.accent_sun,
-                    font=font_large,
+                    font=self.get_bold_font(24),
                 )
-                draw.text((x + 10, y + 70), sign, fill=theme.text_secondary, font=font)
+                draw.text(
+                    (x + 10, top + 70), sign, fill=theme.text_secondary, font=font
+                )
 
-        # Sun path info
+        if today is not None:
+            draw.text(
+                (x + 10, top + 90),
+                noon_times_text(today),
+                fill=theme.text_secondary,
+                font=self.get_font(12),
+            )
+
+    def _render_sun_path_box(
+        self,
+        draw: ImageDraw.ImageDraw,
+        x: int,
+        top: int,
+        bottom: int,
+        today: Optional[AnalemmaToday],
+    ) -> None:
+        """How high the sun is now, and at today's noon against the year's range."""
+        theme = self.get_theme()
         draw.rectangle(
-            ((x, y + 100), (self.width - 10, y + 175)),
+            ((x, top), (self.width - 10, bottom)),
             fill=theme.background_panel,
             outline=theme.outline,
         )
         draw.text(
-            (x + 10, y + 105),
+            (x + 10, top + 5),
             "Sun path",
             fill=theme.text_primary,
             font=self.get_bold_font(16),
@@ -277,18 +323,32 @@ class AnalemmaView(BaseView):
             if pos:
                 height = "high" if pos.elevation > 45 else "low"
                 draw.text(
-                    (x + 10, y + 130), height, fill=theme.accent_sun, font=font_large
+                    (x + 10, top + 30),
+                    height,
+                    fill=theme.accent_sun,
+                    font=self.get_bold_font(24),
                 )
                 draw.text(
-                    (x + 10, y + 155),
+                    (x + 10, top + 55),
                     f"{pos.elevation:.1f}° S",
                     fill=theme.text_secondary,
-                    font=font,
+                    font=self.get_font(14),
                 )
 
-        # Season legend
+        if today is not None:
+            draw.text(
+                (x + 10, top + 75),
+                noon_height_text(today),
+                fill=theme.text_secondary,
+                font=self.get_font(12),
+            )
+
+    def _render_legend(self, draw: ImageDraw.ImageDraw, x: int, top: int) -> None:
+        """The season colours."""
+        theme = self.get_theme()
+        font_small = self.get_font(12)
         seasons = self._season_colors(theme)
-        draw.text((x, y + 185), "Legend:", fill=theme.text_tertiary, font=font_small)
+        draw.text((x, top), "Legend:", fill=theme.text_tertiary, font=font_small)
         legend_items = [
             ("Sp", seasons["spring"]),
             ("Su", seasons["summer"]),
@@ -297,9 +357,9 @@ class AnalemmaView(BaseView):
         ]
         legend_x = x + 50
         for label, color in legend_items:
-            draw.ellipse([(legend_x, y + 188), (legend_x + 8, y + 196)], fill=color)
+            draw.ellipse([(legend_x, top + 3), (legend_x + 8, top + 11)], fill=color)
             draw.text(
-                (legend_x + 12, y + 185),
+                (legend_x + 12, top),
                 label,
                 fill=theme.text_secondary,
                 font=font_small,
