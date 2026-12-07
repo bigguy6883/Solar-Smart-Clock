@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { offsetLabel, render } from "../../solar_clock/web/js/views/analemma.js";
+import { leastCrowded, offsetLabel, render, textBox } from "../../solar_clock/web/js/views/analemma.js";
 import { NOW, assertShows, samplePage } from "./fixtures.mjs";
 
 const count = (html, piece) => html.split(piece).length - 1;
@@ -116,21 +116,31 @@ test("'on time' sits in the lower loop, halfway down the axis below the crossing
   assertShows(render(data, NOW), ['<text x="123" y="137.5" dominant-baseline="middle">on time</text>']);
 });
 
-test("in the narrow upper loop the offset label goes outside the ring", () => {
+test("the offset label goes in the first spot clear of dots and labels", () => {
   const data = samplePage();
-  data.charts.analemma.equation_of_time = -1.8; // late: left of the axis
-  data.charts.analemma.today.noon_elevation = 78.7; // y 9.3
-  assertShows(render(data, NOW), ['<text x="105" y="9.3" text-anchor="end" dominant-baseline="middle" style="fill:var(--text-secondary)">2 min</text>']);
-  data.charts.analemma.equation_of_time = 3; // early: right of the axis, x 130
-  assertShows(render(data, NOW), ['<text x="139" y="9.3" dominant-baseline="middle" style="fill:var(--text-secondary)">3 min</text>']);
+  data.charts.analemma.equation_of_time = 6; // ring at x 140
+  data.charts.analemma.today.noon_elevation = 45; // y 131.2: below the crossing
+  data.charts.analemma.points = [
+    { date: "2026-06-18", elevation: 77, equation_of_time: 0 },
+    { date: "2026-12-24", elevation: 33, equation_of_time: 0 }, // axis ends at 180
+    { date: "2026-10-01", elevation: 47.26, equation_of_time: 1.5 }, // dot at (125, 123): on the line's spot
+  ];
+  // "on time" (y 132–143) blocks under the line and level beyond the ring, so
+  // it goes beyond the ring, raised.
+  assertShows(render(data, NOW), ['<text x="149" y="128.2" style="fill:var(--text-secondary)">6 min</text>']);
 });
 
-test("in the wide lower loop the offset label runs from the axis along the line", () => {
-  // Sample: ring at (162.4, 136.2), below the crossing and right of the axis.
-  const data = samplePage();
-  assertShows(render(data, NOW), ['<text x="123" y="130.2" style="fill:var(--text-secondary)">13 min</text>']);
-  data.charts.analemma.equation_of_time = -6; // late: left of the axis
-  assertShows(render(data, NOW), ['<text x="117" y="130.2" text-anchor="end" style="fill:var(--text-secondary)">6 min</text>']);
+test("a spot clear of everything wins; failing that, the least crowded", () => {
+  assert.equal(leastCrowded([[0, 0, 10, 10], [20, 0, 30, 10]], [[5, 5, 6, 6]]), 1);
+  assert.equal(leastCrowded([[0, 0, 10, 10], [20, 0, 30, 10]], [[0, 0, 10, 10], [25, 5, 26, 6]]), 1);
+  assert.equal(leastCrowded([[0, 0, 10, 10], [20, 0, 30, 10]], [[10, 0, 20, 10]]), 0); // touching is clear
+});
+
+test("text boxes are estimated from the 11-unit chart font", () => {
+  // Two characters at 0.6 em each, end-anchored, centred on y.
+  const tenths = (box) => box.map((v) => Math.round(v * 10) / 10);
+  assert.deepEqual(tenths(textBox({ x: 10, y: 20, text: "ab", anchor: "end", baseline: "middle" })), [-3.2, 14.5, 10, 25.5]);
+  assert.deepEqual(tenths(textBox({ x: 10, y: 20, text: "ab" })), [10, 11.2, 23.2, 20]); // on the baseline
 });
 
 test("while the charts load it draws bare axes; without analemma data it says so", () => {

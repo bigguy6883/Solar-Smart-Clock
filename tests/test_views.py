@@ -781,3 +781,68 @@ class TestNegativeCountdownGuard:
         assert (
             negative_texts == []
         ), f"SunPathView drew negative countdown text: {negative_texts}"
+
+
+def _overlap_area(a, b):
+    """Area two (left, top, right, bottom) boxes share."""
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    return width * height if width > 0 and height > 0 else 0
+
+
+# A box corner grazing a dot by up to 2×2 px: glyph corners are blank, so no ink
+# touches. Around early October every spot on the 240 px diagram is that tight.
+GRAZE = 4
+
+
+def test_offset_label_is_clear_of_other_text_and_dots_every_day(sample_config):
+    """Every day of a year at the clock's latitude, the offset label touches nothing."""
+    from solar_clock.data import LunarProvider, SolarProvider
+
+    tz = "America/New_York"
+    providers = DataProviders(
+        weather=None,
+        solar=SolarProvider("T", "T", tz, 34.68, -84.48),
+        lunar=LunarProvider(34.68, -84.48, tz),
+    )
+    view = AnalemmaView(sample_config, providers)
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    original_text, original_ellipse = (
+        ImageDraw.ImageDraw.text,
+        ImageDraw.ImageDraw.ellipse,
+    )
+    crowded = []
+    for offset in range(0, 365, 2):
+        day = datetime.date(2026, 1, 1) + datetime.timedelta(days=offset)
+        texts, ellipses = [], []
+
+        def text(self, xy, text, *args, **kwargs):
+            box = measure.textbbox(
+                xy, text, font=kwargs.get("font"), anchor=kwargs.get("anchor")
+            )
+            texts.append((text, box))
+            return original_text(self, xy, text, *args, **kwargs)
+
+        def ellipse(self, xy, *args, **kwargs):
+            (left, top), (right, bottom) = xy
+            ellipses.append((left, top, right, bottom))
+            return original_ellipse(self, xy, *args, **kwargs)
+
+        fixed_day = type(
+            "Day", (datetime.date,), {"today": classmethod(lambda cls: day)}
+        )
+        with patch.object(ImageDraw.ImageDraw, "text", text), patch.object(
+            ImageDraw.ImageDraw, "ellipse", ellipse
+        ), patch("solar_clock.views.analemma.datetime.date", fixed_day):
+            view.render(7, 9)
+        labels = [
+            box for text, box in texts if text.endswith(" min") and "." not in text
+        ]
+        if not labels:
+            continue  # on time: no label
+        label = labels[0]
+        others = [box for text, box in texts if box is not label] + ellipses
+        overlap = sum(_overlap_area(label, other) for other in others)
+        if overlap > GRAZE:
+            crowded.append((day.isoformat(), overlap))
+    assert crowded == []

@@ -61,6 +61,45 @@ def noon_height_text(today: AnalemmaToday) -> str:
     )
 
 
+Box = tuple[float, float, float, float]  # left, top, right, bottom
+Color = tuple[int, int, int]
+
+
+def overlap_area(a: Box, b: Box) -> float:
+    """How much two boxes overlap (0 when they only touch)."""
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    return width * height if width > 0 and height > 0 else 0.0
+
+
+def least_crowded(boxes: list[Box], obstacles: list[Box]) -> int:
+    """Index of the first box clear of every obstacle, else of the least crowded."""
+    crowding = [sum(overlap_area(box, o) for o in obstacles) for box in boxes]
+    clear = [i for i, amount in enumerate(crowding) if amount == 0]
+    return clear[0] if clear else crowding.index(min(crowding))
+
+
+def label_spots(
+    ring: tuple[int, int], center_x: int
+) -> list[tuple[tuple[int, int], str]]:
+    """Where today's offset label may go, best first, as (xy, PIL anchor)."""
+    x, y = ring
+    side = 1 if x > center_x else -1
+    near, far = ("l", "r") if side > 0 else ("r", "l")
+    out = RING_RADIUS + LABEL_GAP
+    return [
+        ((center_x + side * LABEL_GAP, y - RING_RADIUS), near + "d"),  # on the line
+        ((center_x + side * LABEL_GAP, y + RING_RADIUS), near + "a"),  # under it
+        ((x + side * out, y), near + "m"),  # beyond the ring
+        ((x + side * out, y - LABEL_GAP), near + "d"),  # beyond it, raised
+        ((x + side * out, y + LABEL_GAP), near + "a"),  # beyond it, lowered
+        ((x, y - out), "md"),  # above the ring
+        ((x, y + out), "ma"),  # below the ring
+        ((center_x - side * LABEL_GAP, y - RING_RADIUS), far + "d"),  # across the axis
+        ((center_x - side * LABEL_GAP, y + RING_RADIUS), far + "a"),
+    ]
+
+
 def offset_label(minutes: float) -> Optional[str]:
     """Today's offset in whole minutes, or None when that reads 0."""
     text = f"{abs(minutes):.0f} min"
@@ -131,7 +170,7 @@ class AnalemmaView(BaseView):
         # vertical axis reaches half of it either way, and further if a dot
         # lies beyond.
         top, bottom = vertical_axis_span(center_y, scale_y // 2, dot_ys)
-        self._draw_axes(draw, y, center_x, center_y, (top, bottom))
+        taken = self._draw_axes(draw, y, center_x, center_y, (top, bottom))
 
         if lunar is None or not available:
             self.render_centered_message(draw, "Data unavailable")
@@ -148,13 +187,14 @@ class AnalemmaView(BaseView):
             x = dot_x(point.equation_of_time, center_x, scale_x)
             color = seasons[season_of(point.date, dates)]
             draw.ellipse([(x - r, y_pos - r), (x + r, y_pos + r)], fill=color)
+            taken.append((x - r, y_pos - r, x + r, y_pos + r))
 
         if today is not None:
             ring = (
                 dot_x(today.equation_of_time, center_x, scale_x),
                 dot_y(today.noon_elevation, center_y, scale_y),
             )
-            self._draw_today(draw, ring, today.equation_of_time, center_x, center_y)
+            self._draw_today(draw, ring, today.equation_of_time, center_x, taken)
 
     def _draw_axes(
         self,
@@ -163,8 +203,11 @@ class AnalemmaView(BaseView):
         center_x: int,
         center_y: int,
         vertical: tuple[int, int],
-    ) -> None:
-        """Both axes and their labels. Early is on the right, as in the sky."""
+    ) -> list[Box]:
+        """Both axes and their labels, returning the boxes they take up.
+
+        Early is on the right, as in the sky.
+        """
         theme = self.get_theme()
         font_tiny = self.get_font(FontSize.AXIS_LABEL)
         seasons = self._season_colors(theme)
@@ -173,31 +216,33 @@ class AnalemmaView(BaseView):
         top, bottom = vertical
         draw.line([(center_x, top), (center_x, bottom)], fill=axis, width=1)
         draw.line([(30, center_y), (210, center_y)], fill=axis, width=1)
+        taken: list[Box] = [
+            (center_x, top, center_x + 1, bottom + 1),
+            (30, center_y, 211, center_y + 1),
+        ]
 
-        draw.text((center_x - 15, y), "Summer", fill=seasons["summer"], font=font_tiny)
-        # "on time" names the vertical axis inside the wide lower loop.
-        draw.text(
-            (center_x + LABEL_GAP, (center_y + bottom) // 2),
-            "on time",
-            fill=axis,
-            font=font_tiny,
-            anchor="lm",
-        )
-        draw.text(
-            (center_x - 15, y + 195), "winter", fill=seasons["winter"], font=font_tiny
-        )
-        draw.text((5, center_y - 5), "Sun", fill=axis, font=font_tiny)
-        draw.text((5, center_y + 8), "late", fill=axis, font=font_tiny)
-        draw.text((200, center_y - 5), "Sun", fill=axis, font=font_tiny)
-        draw.text((200, center_y + 8), "early", fill=axis, font=font_tiny)
-        # The crossing is at 55° and on time; its lower-left corner is free.
-        draw.text(
-            (center_x - LABEL_GAP, center_y + LABEL_GAP),
-            f"{ELEVATION_MID}°",
-            fill=axis,
-            font=font_tiny,
-            anchor="ra",
-        )
+        labels: list[tuple[tuple[int, int], str, Color, str]] = [
+            ((center_x - 15, y), "Summer", seasons["summer"], "la"),
+            # "on time" names the vertical axis inside the wide lower loop.
+            ((center_x + LABEL_GAP, (center_y + bottom) // 2), "on time", axis, "lm"),
+            ((center_x - 15, y + 195), "winter", seasons["winter"], "la"),
+            ((5, center_y - 5), "Sun", axis, "la"),
+            ((5, center_y + 8), "late", axis, "la"),
+            # The right-hand labels mirror the left ones about the vertical axis.
+            ((2 * center_x - 5, center_y - 5), "Sun", axis, "ra"),
+            ((2 * center_x - 5, center_y + 8), "early", axis, "ra"),
+            # The crossing is at 55° and on time; its lower-left corner is free.
+            (
+                (center_x - LABEL_GAP, center_y + LABEL_GAP),
+                f"{ELEVATION_MID}°",
+                axis,
+                "ra",
+            ),
+        ]
+        for xy, text, fill, anchor in labels:
+            draw.text(xy, text, fill=fill, font=font_tiny, anchor=anchor)
+            taken.append(draw.textbbox(xy, text, font=font_tiny, anchor=anchor))
+        return taken
 
     def _draw_today(
         self,
@@ -205,33 +250,28 @@ class AnalemmaView(BaseView):
         ring: tuple[int, int],
         minutes: float,
         center_x: int,
-        center_y: int,
+        taken: list[Box],
     ) -> None:
-        """Today's ring, and a line across to the axis labelled with its offset."""
+        """Today's ring, and a line across to the axis labelled with its offset.
+
+        The label goes in the first of its spots clear of everything in taken.
+        """
         theme = self.get_theme()
         x, y_pos = ring
+        r = RING_RADIUS
         label = offset_label(minutes)
         if label is not None:
             draw.line([(x, y_pos), (center_x, y_pos)], fill=theme.accent_sun, width=1)
-            # In the wide lower loop the label runs from the axis along the top
-            # of the line; the narrow upper loop has no room, so there it goes
-            # outside the ring, away from the axis.
-            if y_pos > center_y and x > center_x:
-                xy, anchor = (center_x + LABEL_GAP, y_pos - RING_RADIUS), "ld"
-            elif y_pos > center_y:
-                xy, anchor = (center_x - LABEL_GAP, y_pos - RING_RADIUS), "rd"
-            elif x > center_x:
-                xy, anchor = (x + RING_RADIUS + LABEL_GAP, y_pos), "lm"
-            else:
-                xy, anchor = (x - RING_RADIUS - LABEL_GAP, y_pos), "rm"
-            draw.text(
-                xy,
-                label,
-                fill=theme.text_secondary,
-                font=self.get_font(FontSize.AXIS_LABEL),
-                anchor=anchor,
-            )
-        r = RING_RADIUS
+            font = self.get_font(FontSize.AXIS_LABEL)
+            line = (min(x, center_x), y_pos, max(x, center_x) + 1, y_pos + 1)
+            obstacles = taken + [line, (x - r, y_pos - r, x + r, y_pos + r)]
+            spots = label_spots(ring, center_x)
+            boxes: list[Box] = [
+                draw.textbbox(xy, label, font=font, anchor=anchor)
+                for xy, anchor in spots
+            ]
+            xy, anchor = spots[least_crowded(boxes, obstacles)]
+            draw.text(xy, label, fill=theme.text_secondary, font=font, anchor=anchor)
         draw.ellipse(
             [(x - r, y_pos - r), (x + r, y_pos + r)],
             fill=theme.text_primary,
