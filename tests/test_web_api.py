@@ -207,6 +207,29 @@ def test_build_charts_is_json_with_every_section(charts_service):
     assert [date[:4] for date in seasons.values()] == [year] * 4
     assert [date[5:7] for date in seasons.values()] == ["03", "06", "09", "12"]
     assert 12 < analemma["equation_of_time"] < 13  # early October: sun ~12.5 min early
+    today = analemma["today"]
+    assert set(today) == {
+        "solar_noon",
+        "average_noon",
+        "noon_elevation",
+        "year_low",
+        "year_high",
+    }
+    solar_noon = datetime.datetime.fromisoformat(today["solar_noon"])
+    average_noon = datetime.datetime.fromisoformat(today["average_noon"])
+    assert solar_noon.date() == OCT_8
+    # Each time is cut to the second, so their gap can be a second off.
+    gap = (average_noon - solar_noon).total_seconds() / 60
+    assert abs(gap - analemma["equation_of_time"]) <= 1 / 60
+    assert 43 < today["noon_elevation"] < 44.5  # New York, 8 Oct
+    assert today["year_low"] < today["noon_elevation"] < today["year_high"]
+
+
+def test_analemma_today_is_null_without_sun_times(charts_service):
+    charts_service._solar.get_sun_times = MagicMock(return_value=None)
+    analemma = charts_service.build_charts()["analemma"]
+    assert analemma["today"] is None
+    assert len(analemma["points"]) == 53  # the rest of the chart still comes
 
 
 def test_sun_path_is_sampled_on_the_clocks_own_day(charts_service):
@@ -248,6 +271,7 @@ def test_a_failing_chart_is_null_and_logged(charts_service, caplog):
     assert data["sun_path"] is None
     assert data["day_length"] is not None
     assert data["analemma"] is not None
+    assert data["analemma"]["today"] is None  # it needs the sun's position too
     assert "'sun_path' failed" in caplog.text
 
 

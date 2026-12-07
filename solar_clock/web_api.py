@@ -20,7 +20,7 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from .config import Config
-from .data import LunarProvider, SolarProvider, WeatherProvider
+from .data import LunarProvider, SolarProvider, WeatherProvider, analemma_today
 from .data.solar import GoldenHour
 from .views import colors
 from .views.theme import DAY_THEME, NIGHT_THEME, Theme, ThemeManager, ThemeMode
@@ -328,4 +328,21 @@ class WebDataService:
                 "fall": dates.fall_equinox.isoformat(),
                 "winter": dates.winter_solstice.isoformat(),
             },
+            # Its own section: a failure here loses today's numbers, not the dots.
+            "today": self._section(
+                "analemma today", lambda: self._analemma_today(today)
+            ),
+        }
+
+    def _analemma_today(self, today: datetime.date) -> Section:
+        """Today's solar noon, average noon, noon height and the year's range."""
+        numbers = analemma_today(self._solar, self._lunar, today)
+        if numbers is None:
+            return None
+        return {
+            "solar_noon": iso(numbers.solar_noon, self._tz),
+            "average_noon": iso(numbers.average_noon, self._tz),
+            "noon_elevation": round(numbers.noon_elevation, 2),
+            "year_low": round(numbers.year_low, 2),
+            "year_high": round(numbers.year_high, 2),
         }

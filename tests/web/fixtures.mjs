@@ -133,6 +133,14 @@ const CHARTS = {
     })),
     equation_of_time: 12.733333333333348,
     seasons: { spring: "2026-03-20", summer: "2026-06-21", fall: "2026-09-23", winter: "2026-12-21" },
+    // Solar noon plus the equation of time above (12.73 min) is the average noon.
+    today: {
+      solar_noon: "2026-10-08T12:45:00-04:00",
+      average_noon: "2026-10-08T12:57:44-04:00",
+      noon_elevation: 43.6,
+      year_low: 25.94,
+      year_high: 72.66,
+    },
   },
 };
 
