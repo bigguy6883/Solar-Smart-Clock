@@ -19,6 +19,10 @@ const ELEVATION_SPAN = 47;
 const DOT_R = 2;
 const RING_R = 6;
 const LABEL_GAP = 3;
+// A season label's baseline sits this far above the figure, or below it
+// (where the text itself hangs between).
+const SEASON_ABOVE = 8;
+const SEASON_BELOW = 14;
 const FONT = 11; // .chart text's font-size, in chart units
 const CHAR_W = 0.6 * FONT;
 // Early is to the right, as in the sky: an early sun has already crossed south.
@@ -68,8 +72,13 @@ function diagram(charts) {
   // reaches them is drawn over them. Here they move clear of it instead, and
   // the picture grows to fit.
   const heights = points.map((point) => yAt(point.elevation)).filter(Number.isFinite);
-  const summerY = Math.min(10, Math.floor(Math.min(...heights)) - 10);
-  const winterY = Math.max(206, Math.ceil(Math.max(...heights)) + 16);
+  // The figure's top and bottom edges, today's ring included.
+  const ringY = points.length ? yAt(charts?.analemma?.today?.noon_elevation) : NaN;
+  const ring = Number.isFinite(ringY) ? [ringY - RING_R, ringY + RING_R] : [];
+  const tops = [...heights.map((y) => y - DOT_R), ...ring];
+  const bottoms = [...heights.map((y) => y + DOT_R), ...ring];
+  const summerY = Math.min(10, Math.floor(Math.min(...tops)) - SEASON_ABOVE);
+  const winterY = Math.max(206, Math.ceil(Math.max(...bottoms)) + SEASON_BELOW);
   const top = summerY - 10;
   // The axis keeps its usual span, centred on the crossing, and reaches past
   // any dot beyond it.

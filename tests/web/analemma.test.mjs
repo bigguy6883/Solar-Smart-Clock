@@ -227,3 +227,15 @@ test("without today's numbers the boxes leave the noon lines out", () => {
   assert.ok(!html.includes("Noon "));
   assert.ok(!html.includes("undefined"));
 });
+
+test("the season labels move clear of today's ring too", () => {
+  const data = samplePage();
+  data.charts.analemma.points = [
+    { date: "2026-06-18", elevation: 77, equation_of_time: 0 }, // top dot y 15.4
+    { date: "2026-12-24", elevation: 33, equation_of_time: 0 }, // bottom dot y 174.6
+  ];
+  data.charts.analemma.today.noon_elevation = 78.7; // ring y 9.3, its top at 3.3
+  assertShows(render(data, NOW), ['<text x="120" y="-5" text-anchor="middle" style="fill:var(--accent-sun)">Summer</text>']);
+  data.charts.analemma.today.noon_elevation = 25; // ring y 203.5, its bottom at 209.5
+  assertShows(render(data, NOW), ['<text x="120" y="224" text-anchor="middle" style="fill:var(--accent-cool)">winter</text>']);
+});

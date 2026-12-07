@@ -16,6 +16,7 @@ LABEL_GAP = 3  # Between a label and the line it names, in pixels
 ELEVATION_MID = 55  # Noon elevation at the crossing: mid-range for lat 35°N
 ELEVATION_SPAN = 47  # Noon elevations the vertical scale spans (~32° to 79°)
 MINUTES_SPAN = 15  # Equation-of-time minutes the horizontal scale spans
+HEADER_BOTTOM = 35  # The orange title bar's last row
 
 
 def season_of(day: datetime.date, dates: SolsticeEquinox) -> str:
@@ -125,7 +126,7 @@ class AnalemmaView(BaseView):
     def render_content(self, draw: ImageDraw.ImageDraw, image: Image.Image) -> None:
         """Render the analemma view content."""
         # Header
-        draw.rectangle(((0, 0), (self.width, 35)), fill=ORANGE)
+        draw.rectangle(((0, 0), (self.width, HEADER_BOTTOM)), fill=ORANGE)
         font_title = self.get_bold_font(24)
         title_bbox = draw.textbbox((0, 0), "Analemma", font=font_title)
         title_width = title_bbox[2] - title_bbox[0]
@@ -164,13 +165,32 @@ class AnalemmaView(BaseView):
         lunar = self.providers.lunar
         available = lunar is not None and lunar.available
         points = lunar.get_analemma_data() if lunar is not None and available else []
-        dot_ys = [dot_y(point.elevation, center_y, scale_y) for point in points]
+        dots = [
+            (
+                dot_x(point.equation_of_time, center_x, scale_x),
+                dot_y(point.elevation, center_y, scale_y),
+            )
+            for point in points
+        ]
+        ring = None
+        if today is not None and points:
+            ring = (
+                dot_x(today.equation_of_time, center_x, scale_x),
+                dot_y(today.noon_elevation, center_y, scale_y),
+            )
+        r, rr = DOT_RADIUS, RING_RADIUS
+        figure: list[Box] = [(x - r, y_pos - r, x + r, y_pos + r) for x, y_pos in dots]
+        if ring is not None:
+            figure.append((ring[0] - rr, ring[1] - rr, ring[0] + rr, ring[1] + rr))
 
         # scale_y spans the figure's full height, centred on center_y, so the
         # vertical axis reaches half of it either way, and further if a dot
         # lies beyond.
-        top, bottom = vertical_axis_span(center_y, scale_y // 2, dot_ys)
-        taken = self._draw_axes(draw, y, center_x, center_y, (top, bottom))
+        top, bottom = vertical_axis_span(
+            center_y, scale_y // 2, [y_pos for _, y_pos in dots]
+        )
+        taken = self._draw_axes(draw, center_x, center_y, (top, bottom))
+        taken += self._draw_season_labels(draw, center_x, (top, bottom), figure, taken)
 
         if lunar is None or not available:
             self.render_centered_message(draw, "Data unavailable")
@@ -182,24 +202,91 @@ class AnalemmaView(BaseView):
         # Draw the figure-8 with seasonal colors
         seasons = self._season_colors(theme)
         dates = lunar.get_solstice_equinox(points[0].date.year)
-        r = DOT_RADIUS
-        for point, y_pos in zip(points, dot_ys):
-            x = dot_x(point.equation_of_time, center_x, scale_x)
+        for point, (x, y_pos) in zip(points, dots):
             color = seasons[season_of(point.date, dates)]
             draw.ellipse([(x - r, y_pos - r), (x + r, y_pos + r)], fill=color)
-            taken.append((x - r, y_pos - r, x + r, y_pos + r))
+        taken += figure
 
-        if today is not None:
-            ring = (
-                dot_x(today.equation_of_time, center_x, scale_x),
-                dot_y(today.noon_elevation, center_y, scale_y),
-            )
+        if today is not None and ring is not None:
             self._draw_today(draw, ring, today.equation_of_time, center_x, taken)
+
+    def _draw_season_labels(
+        self,
+        draw: ImageDraw.ImageDraw,
+        center_x: int,
+        vertical: tuple[int, int],
+        figure: list[Box],
+        taken: list[Box],
+    ) -> list[Box]:
+        """ "Summer" above the figure and "winter" below it, clear of it.
+
+        Each goes centred over the axis if there is room between the figure and
+        the header (or the nav bar), else beside the end of the figure.
+        """
+        theme = self.get_theme()
+        seasons = self._season_colors(theme)
+        top = int(min([vertical[0]] + [box[1] for box in figure]))
+        bottom = int(max([vertical[1]] + [box[3] for box in figure]))
+        obstacles = (
+            taken
+            + figure
+            + [
+                (0, 0, self.width, HEADER_BOTTOM + 1),
+                (0, self.content_height, self.width, self.height),
+            ]
+        )
+        placed: list[Box] = []
+        for text, edge, sign, row in (
+            ("Summer", top, -1, "d"),
+            ("winter", bottom, 1, "a"),
+        ):
+            # Dots within a label's height of this end of the figure.
+            height = self._text_height(draw, text)
+            band = [
+                box for box in figure if abs(box[1 if sign < 0 else 3] - edge) < height
+            ]
+            left = int(min([box[0] for box in band], default=center_x))
+            right = int(max([box[2] for box in band], default=center_x))
+            beside = "a" if sign < 0 else "d"  # level with the end, growing inward
+            spots = [
+                ((center_x, edge + sign * LABEL_GAP), "m" + row),
+                ((left - LABEL_GAP, edge), "r" + beside),
+                ((right + LABEL_GAP, edge), "l" + beside),
+            ]
+            xy, anchor, box = self._place(draw, text, spots, obstacles + placed)
+            draw.text(
+                xy,
+                text,
+                fill=seasons[text.lower()],
+                font=self.get_font(FontSize.AXIS_LABEL),
+                anchor=anchor,
+            )
+            placed.append(box)
+        return placed
+
+    def _text_height(self, draw: ImageDraw.ImageDraw, text: str) -> int:
+        """How tall a chart label's text is."""
+        box = draw.textbbox((0, 0), text, font=self.get_font(FontSize.AXIS_LABEL))
+        return int(box[3] - box[1])
+
+    def _place(
+        self,
+        draw: ImageDraw.ImageDraw,
+        text: str,
+        spots: list[tuple[tuple[int, int], str]],
+        obstacles: list[Box],
+    ) -> tuple[tuple[int, int], str, Box]:
+        """The first of the spots where a chart label is clear, else the least crowded."""
+        font = self.get_font(FontSize.AXIS_LABEL)
+        boxes: list[Box] = [
+            draw.textbbox(xy, text, font=font, anchor=anchor) for xy, anchor in spots
+        ]
+        best = least_crowded(boxes, obstacles)
+        return spots[best][0], spots[best][1], boxes[best]
 
     def _draw_axes(
         self,
         draw: ImageDraw.ImageDraw,
-        y: int,
         center_x: int,
         center_y: int,
         vertical: tuple[int, int],
@@ -210,7 +297,6 @@ class AnalemmaView(BaseView):
         """
         theme = self.get_theme()
         font_tiny = self.get_font(FontSize.AXIS_LABEL)
-        seasons = self._season_colors(theme)
         axis = theme.text_tertiary
 
         top, bottom = vertical
@@ -222,10 +308,8 @@ class AnalemmaView(BaseView):
         ]
 
         labels: list[tuple[tuple[int, int], str, Color, str]] = [
-            ((center_x - 15, y), "Summer", seasons["summer"], "la"),
             # "on time" names the vertical axis inside the wide lower loop.
             ((center_x + LABEL_GAP, (center_y + bottom) // 2), "on time", axis, "lm"),
-            ((center_x - 15, y + 195), "winter", seasons["winter"], "la"),
             ((5, center_y - 5), "Sun", axis, "la"),
             ((5, center_y + 8), "late", axis, "la"),
             # The right-hand labels mirror the left ones about the vertical axis.
@@ -262,15 +346,12 @@ class AnalemmaView(BaseView):
         label = offset_label(minutes)
         if label is not None:
             draw.line([(x, y_pos), (center_x, y_pos)], fill=theme.accent_sun, width=1)
-            font = self.get_font(FontSize.AXIS_LABEL)
             line = (min(x, center_x), y_pos, max(x, center_x) + 1, y_pos + 1)
             obstacles = taken + [line, (x - r, y_pos - r, x + r, y_pos + r)]
-            spots = label_spots(ring, center_x)
-            boxes: list[Box] = [
-                draw.textbbox(xy, label, font=font, anchor=anchor)
-                for xy, anchor in spots
-            ]
-            xy, anchor = spots[least_crowded(boxes, obstacles)]
+            xy, anchor, _ = self._place(
+                draw, label, label_spots(ring, center_x), obstacles
+            )
+            font = self.get_font(FontSize.AXIS_LABEL)
             draw.text(xy, label, fill=theme.text_secondary, font=font, anchor=anchor)
         draw.ellipse(
             [(x - r, y_pos - r), (x + r, y_pos + r)],

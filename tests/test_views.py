@@ -796,7 +796,7 @@ GRAZE = 4
 
 
 def test_offset_label_is_clear_of_other_text_and_dots_every_day(sample_config):
-    """Every day of a year at the clock's latitude, the offset label touches nothing."""
+    """Every day of a year at the clock's latitude, no label sits on the figure."""
     from solar_clock.data import LunarProvider, SolarProvider
 
     tz = "America/New_York"
@@ -835,6 +835,14 @@ def test_offset_label_is_clear_of_other_text_and_dots_every_day(sample_config):
             ImageDraw.ImageDraw, "ellipse", ellipse
         ), patch("solar_clock.views.analemma.datetime.date", fixed_day):
             view.render(7, 9)
+        # The season labels stay off the figure, today's ring and the header.
+        figure = [box for box in ellipses if box[2] < 2 * 120]  # not the legend
+        header = (0, 0, view.width, 36)
+        for season in ("Summer", "winter"):
+            box = next(box for text, box in texts if text == season)
+            overlap = sum(_overlap_area(box, other) for other in figure + [header])
+            if overlap > GRAZE:
+                crowded.append((day.isoformat(), season, overlap))
         labels = [
             box for text, box in texts if text.endswith(" min") and "." not in text
         ]
