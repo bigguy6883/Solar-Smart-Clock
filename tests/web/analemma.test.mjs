@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { render } from "../../solar_clock/web/js/views/analemma.js";
+import { offsetLabel, render } from "../../solar_clock/web/js/views/analemma.js";
 import { NOW, assertShows, samplePage } from "./fixtures.mjs";
 
 const count = (html, piece) => html.split(piece).length - 1;
@@ -37,7 +37,6 @@ test("dots are placed and coloured by the TFT's rules", () => {
     '<circle cx="120" cy="95" r="2" style="fill:var(--accent-green)"/>',
     '<circle cx="70" cy="10" r="2" style="fill:var(--accent-sun)"/>',
     '<circle cx="170" cy="95" r="2" style="fill:var(--accent-warm)"/>',
-    '<circle cx="170" cy="95" r="6" style="fill:var(--text-primary);stroke:var(--accent-sun)"/>',
   ]);
 });
 
@@ -57,18 +56,74 @@ test("seasons turn at the solstices and equinoxes, not at month ends", () => {
   ]);
 });
 
-test("today's dot is the last sample less than a week away", () => {
+test("today's ring sits at today's offset and noon height, with its offset drawn", () => {
+  // Sample: 12.73 min early, noon sun at 43.6°.
+  const html = render(samplePage(), NOW);
+  assertShows(html, [
+    '<line class="offset" x1="162.4" y1="136.2" x2="120" y2="136.2" style="stroke:var(--accent-sun)"/>',
+    '<circle cx="162.4" cy="136.2" r="6" style="fill:var(--text-primary);stroke:var(--accent-sun)"/>',
+    ">13 min<",
+  ]);
+});
+
+test("an on-time sun gets its ring but no offset line or label", () => {
+  const data = samplePage();
+  data.charts.analemma.equation_of_time = 0.4;
+  const html = render(data, NOW);
+  assert.equal(count(html, 'r="6"'), 1);
+  assert.ok(!html.includes('class="offset"'));
+  assert.ok(!html.includes(">0 min<"));
+});
+
+test("the offset label is whole minutes, half to even like the TFT", () => {
+  assert.equal(offsetLabel(8.13), "8 min");
+  assert.equal(offsetLabel(8.5), "8 min");
+  assert.equal(offsetLabel(9.5), "10 min");
+  assert.equal(offsetLabel(-3.6), "4 min");
+  assert.equal(offsetLabel(0.4), null);
+});
+
+test("without today's numbers there is no ring", () => {
+  const data = samplePage();
+  data.charts.analemma.today = null;
+  const html = render(data, NOW);
+  assert.equal(count(html, 'r="6"'), 0);
+  assert.ok(!html.includes('class="offset"'));
+  assert.ok(!html.includes("undefined"));
+});
+
+test("the side labels match the sky: late on the left, early on the right", () => {
+  assertShows(render(samplePage(), NOW), [
+    '<text x="5" y="111">late</text>',
+    '<text x="235" y="111" text-anchor="end">early</text>',
+  ]);
+});
+
+test("the axes say what they are", () => {
+  assertShows(render(samplePage(), NOW), [">on time<", ">55°<"]);
+});
+
+test("'on time' sits in the lower loop, halfway down the axis below the crossing", () => {
   const data = samplePage();
   data.charts.analemma.points = [
-    { date: "2026-10-01", elevation: 55, equation_of_time: 3 },
-    { date: "2026-10-08", elevation: 55, equation_of_time: 6 },
-    { date: "2026-10-15", elevation: 55, equation_of_time: 9 },
+    { date: "2026-06-18", elevation: 77, equation_of_time: 0 },
+    { date: "2026-12-24", elevation: 33, equation_of_time: 0 }, // axis ends at 180
   ];
-  assertShows(render(data, NOW), ['<circle cx="140" cy="95" r="6"']); // 8 Oct: the 15th is 7 days off
-  const later = new Date("2026-10-11T12:00:00-04:00");
-  assertShows(render(data, later), ['<circle cx="150" cy="95" r="6"']); // both near: the later one
-  const spring = new Date("2026-04-01T12:00:00-04:00");
-  assert.equal(count(render(data, spring), 'r="6"'), 0);
+  assertShows(render(data, NOW), ['<text x="123" y="137.5" dominant-baseline="middle">on time</text>']);
+});
+
+test("in the narrow upper loop the offset label goes outside the ring", () => {
+  const data = samplePage();
+  data.charts.analemma.equation_of_time = -1.8; // late: left of the axis
+  data.charts.analemma.today.noon_elevation = 78.7; // y 9.3
+  assertShows(render(data, NOW), ['<text x="105" y="9.3" text-anchor="end" dominant-baseline="middle">2 min</text>']);
+  data.charts.analemma.equation_of_time = 3; // early: right of the axis, x 130
+  assertShows(render(data, NOW), ['<text x="139" y="9.3" dominant-baseline="middle">3 min</text>']);
+});
+
+test("in the wide lower loop the offset label sits above the line", () => {
+  // Sample: ring at (162.4, 136.2), below the crossing.
+  assertShows(render(samplePage(), NOW), ['<text x="141.2" y="130.2" text-anchor="middle">13 min</text>']);
 });
 
 test("while the charts load it draws bare axes; without analemma data it says so", () => {

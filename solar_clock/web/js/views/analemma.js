@@ -1,6 +1,6 @@
 // Analemma view: mirrors solar_clock/views/analemma.py.
 
-import { daysBetween, fixed, isoDate } from "../format.js";
+import { fixed } from "../format.js";
 import { n } from "../svg.js";
 import { namedColors } from "../theme.js";
 
@@ -11,10 +11,24 @@ export const title = "Analemma";
 // time is 50 units across, and 47° of noon elevation around 55° is 170 units.
 const CX = 120;
 const CY = 95;
+const SCALE_X = 50;
 const SCALE_Y = 170;
+const MINUTES_SPAN = 15;
+const ELEVATION_MID = 55;
+const ELEVATION_SPAN = 47;
 const DOT_R = 2;
-const xAt = (minutes) => CX + (minutes / 15) * 50;
-const yAt = (elevation) => CY - ((elevation - 55) / 47) * SCALE_Y;
+const RING_R = 6;
+const LABEL_GAP = 3;
+const AXIS_RIGHT = 210;
+// Early is to the right, as in the sky: an early sun has already crossed south.
+const xAt = (minutes) => CX + (minutes / MINUTES_SPAN) * SCALE_X;
+const yAt = (elevation) => CY - ((elevation - ELEVATION_MID) / ELEVATION_SPAN) * SCALE_Y;
+
+/** Today's offset in whole minutes (half to even, as on the TFT), or null at 0. */
+export function offsetLabel(minutes) {
+  const text = `${fixed(Math.abs(minutes), 0)} min`;
+  return text === "0 min" ? null : text;
+}
 
 const SEASONS = [
   ["Sp", "spring", "var(--accent-green)"],
@@ -33,12 +47,11 @@ function seasonColor(isoDay, seasons) {
 
 export function render(data, now) {
   const colors = namedColors(data);
-  const today = isoDate(now, data.location.timezone);
   const charts = data.charts;
   return `<header class="view-header" style="background:${colors.ORANGE}"><h2>Analemma</h2></header>
 <div class="view-body">
   <div class="row wide">
-    ${diagram(charts, today)}
+    ${diagram(charts)}
     <div class="analemma-info">
       ${todayPanel(charts?.analemma)}
       ${sunPathPanel(data.sun?.position)}
@@ -48,12 +61,12 @@ export function render(data, now) {
 </div>`;
 }
 
-function diagram(charts, today) {
+function diagram(charts) {
   const points = charts?.analemma?.points ?? [];
   // No answer yet draws the bare axes; an answer without analemma data says so.
   const body = charts && !charts.analemma
     ? `<text class="chart-message" x="${CX}" y="${CY - 30}" text-anchor="middle">Data unavailable</text>`
-    : dots(points, charts?.analemma?.seasons, today);
+    : dots(points, charts?.analemma?.seasons) + todayMark(charts?.analemma);
   // The TFT prints the season labels at fixed heights, where a figure that
   // reaches them is drawn over them. Here they move clear of it instead, and
   // the picture grows to fit.
@@ -67,26 +80,45 @@ function diagram(charts, today) {
   const axisBottom = Math.max(CY + SCALE_Y / 2, ...heights.map((y) => y + DOT_R));
   return `<svg class="chart analemma-chart" viewBox="0 ${n(top)} 240 ${n(winterY + 6 - top)}" role="img" aria-label="Analemma: the noon sun through the year">
       <text x="${CX}" y="${n(summerY)}" text-anchor="middle" style="fill:var(--accent-sun)">Summer</text>
+      <text x="${CX + LABEL_GAP}" y="${n((CY + axisBottom) / 2)}" dominant-baseline="middle">on time</text>
       <text x="${CX}" y="${n(winterY)}" text-anchor="middle" style="fill:var(--accent-cool)">winter</text>
-      <text x="5" y="${CY - 4}">Sun</text><text x="5" y="${CY + 16}">early</text>
-      <text x="235" y="${CY - 4}" text-anchor="end">Sun</text><text x="235" y="${CY + 16}" text-anchor="end">late</text>
+      <text x="5" y="${CY - 4}">Sun</text><text x="5" y="${CY + 16}">late</text>
+      <text x="235" y="${CY - 4}" text-anchor="end">Sun</text><text x="235" y="${CY + 16}" text-anchor="end">early</text>
+      <text x="${AXIS_RIGHT - LABEL_GAP}" y="${CY - LABEL_GAP}" text-anchor="end">${ELEVATION_MID}°</text>
       <line class="axis" x1="${CX}" y1="${n(axisTop)}" x2="${CX}" y2="${n(axisBottom)}"/>
-      <line class="axis" x1="30" y1="${CY}" x2="210" y2="${CY}"/>
+      <line class="axis" x1="30" y1="${CY}" x2="${AXIS_RIGHT}" y2="${CY}"/>
       ${body}
     </svg>`;
 }
 
-function dots(points, seasons, today) {
-  let nearest = null;
-  const circles = points.map((point) => {
-    // As on the TFT, the last sample within a week of today is "today".
-    if (Math.abs(daysBetween(point.date, today)) < 7) nearest = point;
-    return `<circle cx="${n(xAt(point.equation_of_time))}" cy="${n(yAt(point.elevation))}" r="${DOT_R}" style="fill:${seasonColor(point.date, seasons)}"/>`;
-  });
-  const todayDot = nearest
-    ? `<circle cx="${n(xAt(nearest.equation_of_time))}" cy="${n(yAt(nearest.elevation))}" r="6" style="fill:var(--text-primary);stroke:var(--accent-sun)"/>`
-    : "";
-  return circles.join("") + todayDot;
+function dots(points, seasons) {
+  return points
+    .map((point) => `<circle cx="${n(xAt(point.equation_of_time))}" cy="${n(yAt(point.elevation))}" r="${DOT_R}" style="fill:${seasonColor(point.date, seasons)}"/>`)
+    .join("");
+}
+
+// Today's ring at today's own offset and noon height, with a line across to
+// the axis labelled with the offset. The wide lower loop has room for the
+// label above the line; the narrow upper loop doesn't, so there it goes
+// outside the ring, away from the axis.
+function todayMark(analemma) {
+  const minutes = analemma?.equation_of_time;
+  const elevation = analemma?.today?.noon_elevation;
+  if (!Number.isFinite(minutes) || !Number.isFinite(elevation)) return "";
+  const x = xAt(minutes);
+  const y = yAt(elevation);
+  const label = offsetLabel(minutes);
+  const side = RING_R + LABEL_GAP;
+  const place = y > CY
+    ? `x="${n((x + CX) / 2)}" y="${n(y - RING_R)}" text-anchor="middle"`
+    : x > CX
+      ? `x="${n(x + side)}" y="${n(y)}" dominant-baseline="middle"`
+      : `x="${n(x - side)}" y="${n(y)}" text-anchor="end" dominant-baseline="middle"`;
+  const offset = label === null
+    ? ""
+    : `<line class="offset" x1="${n(x)}" y1="${n(y)}" x2="${CX}" y2="${n(y)}" style="stroke:var(--accent-sun)"/>`
+      + `<text ${place}>${label}</text>`;
+  return `${offset}<circle cx="${n(x)}" cy="${n(y)}" r="${RING_R}" style="fill:var(--text-primary);stroke:var(--accent-sun)"/>`;
 }
 
 function todayPanel(analemma) {

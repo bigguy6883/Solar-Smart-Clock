@@ -1,13 +1,21 @@
 """Analemma view - figure-8 sun position diagram."""
 
 import datetime
+from typing import Optional
+
 from PIL import Image, ImageDraw
 
+from ..data.analemma_today import AnalemmaToday, analemma_today
 from ..data.lunar import SolsticeEquinox
 from .base import BaseView, UPDATE_HOURLY, FontSize
 from .colors import WHITE, ORANGE
 
 DOT_RADIUS = 2  # Each weekly sample's dot, in pixels
+RING_RADIUS = 6  # Today's ring, in pixels
+LABEL_GAP = 3  # Between a label and the line it names, in pixels
+ELEVATION_MID = 55  # Noon elevation at the crossing: mid-range for lat 35°N
+ELEVATION_SPAN = 47  # Noon elevations the vertical scale spans (~32° to 79°)
+MINUTES_SPAN = 15  # Equation-of-time minutes the horizontal scale spans
 
 
 def season_of(day: datetime.date, dates: SolsticeEquinox) -> str:
@@ -32,8 +40,18 @@ def vertical_axis_span(
 
 def dot_y(elevation: float, center_y: int, scale_y: int) -> int:
     """A noon elevation's height on the diagram."""
-    # Centered on mid-elevation, ~55° for lat 35°N; range ~32° to 79° = 47° span
-    return center_y - int((elevation - 55) / 47 * scale_y)
+    return center_y - int((elevation - ELEVATION_MID) / ELEVATION_SPAN * scale_y)
+
+
+def dot_x(minutes: float, center_x: int, scale_x: int) -> int:
+    """An equation-of-time offset's place across the diagram (early is right)."""
+    return center_x + int(minutes / MINUTES_SPAN * scale_x)
+
+
+def offset_label(minutes: float) -> Optional[str]:
+    """Today's offset in whole minutes, or None when that reads 0."""
+    text = f"{abs(minutes):.0f} min"
+    return None if text == "0 min" else text
 
 
 class AnalemmaView(BaseView):
@@ -67,12 +85,22 @@ class AnalemmaView(BaseView):
         )
 
         # Analemma diagram (left side)
-        self._render_analemma_diagram(draw, 45)
+        today = self._today_numbers()
+        self._render_analemma_diagram(draw, 45, today)
 
         # Info panel (right side)
         self._render_info_panel(draw, 45)
 
-    def _render_analemma_diagram(self, draw: ImageDraw.ImageDraw, y: int) -> None:
+    def _today_numbers(self) -> Optional[AnalemmaToday]:
+        """Today's solar noon, offset and noon height, if they can be worked out."""
+        solar, lunar = self.providers.solar, self.providers.lunar
+        if solar is None or lunar is None:
+            return None
+        return analemma_today(solar, lunar, datetime.date.today())
+
+    def _render_analemma_diagram(
+        self, draw: ImageDraw.ImageDraw, y: int, today: Optional[AnalemmaToday]
+    ) -> None:
         """Render the figure-8 analemma pattern."""
         theme = self.get_theme()
         # Diagram area - figure-8 should be taller than wide
@@ -81,32 +109,16 @@ class AnalemmaView(BaseView):
         scale_x = 50  # Horizontal scale (equation of time: ±15 min)
         scale_y = 170  # Vertical scale (elevation: ~32° to ~79°)
 
-        font_tiny = self.get_font(FontSize.AXIS_LABEL)
-        seasons = self._season_colors(theme)
-
-        # Axis labels
-        draw.text((center_x - 15, y), "Summer", fill=seasons["summer"], font=font_tiny)
-        draw.text(
-            (center_x - 15, y + 195), "winter", fill=seasons["winter"], font=font_tiny
-        )
-        draw.text((5, center_y - 5), "Sun", fill=theme.text_tertiary, font=font_tiny)
-        draw.text((5, center_y + 8), "early", fill=theme.text_tertiary, font=font_tiny)
-        draw.text((200, center_y - 5), "Sun", fill=theme.text_tertiary, font=font_tiny)
-        draw.text((200, center_y + 8), "late", fill=theme.text_tertiary, font=font_tiny)
-
         lunar = self.providers.lunar
         available = lunar is not None and lunar.available
         points = lunar.get_analemma_data() if lunar is not None and available else []
         dot_ys = [dot_y(point.elevation, center_y, scale_y) for point in points]
 
-        # Draw axis lines. scale_y spans the figure's full height, centred on
-        # center_y, so the vertical axis reaches half of it either way, and
-        # further if a dot lies beyond.
+        # scale_y spans the figure's full height, centred on center_y, so the
+        # vertical axis reaches half of it either way, and further if a dot
+        # lies beyond.
         top, bottom = vertical_axis_span(center_y, scale_y // 2, dot_ys)
-        draw.line(
-            [(center_x, top), (center_x, bottom)], fill=theme.text_tertiary, width=1
-        )
-        draw.line([(30, center_y), (210, center_y)], fill=theme.text_tertiary, width=1)
+        self._draw_axes(draw, y, center_x, center_y, (top, bottom))
 
         if lunar is None or not available:
             self.render_centered_message(draw, "Data unavailable")
@@ -116,33 +128,99 @@ class AnalemmaView(BaseView):
             return
 
         # Draw the figure-8 with seasonal colors
-        today = datetime.date.today()
-        today_point = None
+        seasons = self._season_colors(theme)
         dates = lunar.get_solstice_equinox(points[0].date.year)
-
+        r = DOT_RADIUS
         for point, y_pos in zip(points, dot_ys):
-            # Map equation of time (-15 to +15 min) to x
-            x = center_x + int((point.equation_of_time / 15) * scale_x)
-
+            x = dot_x(point.equation_of_time, center_x, scale_x)
             color = seasons[season_of(point.date, dates)]
-
-            # Draw point
-            r = DOT_RADIUS
             draw.ellipse([(x - r, y_pos - r), (x + r, y_pos + r)], fill=color)
 
-            # Check if this is close to today
-            days_diff = abs((point.date - today).days)
-            if days_diff < 7:
-                today_point = (x, y_pos)
-
-        # Highlight today's position
-        if today_point:
-            x, y_pos = today_point
-            draw.ellipse(
-                [(x - 6, y_pos - 6), (x + 6, y_pos + 6)],
-                fill=theme.text_primary,
-                outline=theme.accent_sun,
+        if today is not None:
+            ring = (
+                dot_x(today.equation_of_time, center_x, scale_x),
+                dot_y(today.noon_elevation, center_y, scale_y),
             )
+            self._draw_today(draw, ring, today.equation_of_time, center_x, center_y)
+
+    def _draw_axes(
+        self,
+        draw: ImageDraw.ImageDraw,
+        y: int,
+        center_x: int,
+        center_y: int,
+        vertical: tuple[int, int],
+    ) -> None:
+        """Both axes and their labels. Early is on the right, as in the sky."""
+        theme = self.get_theme()
+        font_tiny = self.get_font(FontSize.AXIS_LABEL)
+        seasons = self._season_colors(theme)
+        right_label_x = 200
+        axis = theme.text_tertiary
+
+        top, bottom = vertical
+        draw.line([(center_x, top), (center_x, bottom)], fill=axis, width=1)
+        draw.line([(30, center_y), (210, center_y)], fill=axis, width=1)
+
+        draw.text((center_x - 15, y), "Summer", fill=seasons["summer"], font=font_tiny)
+        # "on time" names the vertical axis inside the wide lower loop.
+        draw.text(
+            (center_x + LABEL_GAP, (center_y + bottom) // 2),
+            "on time",
+            fill=axis,
+            font=font_tiny,
+            anchor="lm",
+        )
+        draw.text(
+            (center_x - 15, y + 195), "winter", fill=seasons["winter"], font=font_tiny
+        )
+        draw.text((5, center_y - 5), "Sun", fill=axis, font=font_tiny)
+        draw.text((5, center_y + 8), "late", fill=axis, font=font_tiny)
+        draw.text((right_label_x, center_y - 5), "Sun", fill=axis, font=font_tiny)
+        draw.text((right_label_x, center_y + 8), "early", fill=axis, font=font_tiny)
+        draw.text(
+            (right_label_x - LABEL_GAP, center_y - LABEL_GAP),
+            f"{ELEVATION_MID}°",
+            fill=axis,
+            font=font_tiny,
+            anchor="rd",
+        )
+
+    def _draw_today(
+        self,
+        draw: ImageDraw.ImageDraw,
+        ring: tuple[int, int],
+        minutes: float,
+        center_x: int,
+        center_y: int,
+    ) -> None:
+        """Today's ring, and a line across to the axis labelled with its offset."""
+        theme = self.get_theme()
+        x, y_pos = ring
+        label = offset_label(minutes)
+        if label is not None:
+            draw.line([(x, y_pos), (center_x, y_pos)], fill=theme.accent_sun, width=1)
+            # The wide lower loop has room for the label above the line; the
+            # narrow upper loop doesn't, so there it goes outside the ring.
+            if y_pos > center_y:
+                xy, anchor = ((x + center_x) // 2, y_pos - RING_RADIUS), "md"
+            elif x > center_x:
+                xy, anchor = (x + RING_RADIUS + LABEL_GAP, y_pos), "lm"
+            else:
+                xy, anchor = (x - RING_RADIUS - LABEL_GAP, y_pos), "rm"
+            draw.text(
+                xy,
+                label,
+                fill=theme.text_secondary,
+                font=self.get_font(FontSize.AXIS_LABEL),
+                anchor=anchor,
+            )
+        r = RING_RADIUS
+        draw.ellipse(
+            [(x - r, y_pos - r), (x + r, y_pos + r)],
+            fill=theme.text_primary,
+            outline=theme.accent_sun,
+        )
 
     def _render_info_panel(self, draw: ImageDraw.ImageDraw, y: int) -> None:
         """Render the info panel on the right side."""

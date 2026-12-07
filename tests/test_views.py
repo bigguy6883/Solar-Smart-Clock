@@ -2,8 +2,8 @@
 
 import datetime
 import pytest
-from unittest.mock import MagicMock
-from PIL import Image
+from unittest.mock import MagicMock, patch
+from PIL import Image, ImageDraw
 
 from solar_clock.views.base import ViewManager, DataProviders
 from solar_clock.views.clock import ClockView
@@ -19,9 +19,13 @@ from solar_clock.data.lunar import SolsticeEquinox
 from solar_clock.views.analemma import (
     DOT_RADIUS,
     AnalemmaView,
+    dot_x,
+    dot_y,
+    offset_label,
     season_of,
     vertical_axis_span,
 )
+from solar_clock.data.lunar import AnalemmaPoint
 
 
 class TestViewManager:
@@ -453,6 +457,82 @@ def test_analemma_seasons_turn_at_the_solstices_and_equinoxes(day, season):
         winter_solstice=datetime.date(2026, 12, 21),
     )
     assert season_of(day, dates) == season
+
+
+@pytest.mark.parametrize(
+    "minutes, label",
+    [(8.13, "8 min"), (8.5, "8 min"), (9.5, "10 min"), (-3.6, "4 min"), (0.4, None)],
+)
+def test_offset_label_is_whole_minutes_and_skips_zero(minutes, label):
+    # Half minutes round to even, like the web page's fixed().
+    assert offset_label(minutes) == label
+
+
+def _analemma_view(sample_config, mock_providers, minutes):
+    """The view with two weekly dots, today's offset and a 35.5° noon sun."""
+    mock_providers.lunar.get_analemma_data.return_value = [
+        AnalemmaPoint(
+            elevation=78.4, equation_of_time=-1.2, date=datetime.date(2026, 6, 18)
+        ),
+        AnalemmaPoint(
+            elevation=31.6, equation_of_time=0.0, date=datetime.date(2026, 12, 24)
+        ),
+    ]
+    mock_providers.lunar.get_equation_of_time.return_value = minutes
+    return AnalemmaView(sample_config, mock_providers)
+
+
+def _drawn_texts(view):
+    """Every (position, text) the view draws."""
+    texts = []
+    original = ImageDraw.ImageDraw.text
+
+    def spy(self, xy, text, *args, **kwargs):
+        texts.append((xy, text))
+        return original(self, xy, text, *args, **kwargs)
+
+    with patch.object(ImageDraw.ImageDraw, "text", spy):
+        image = view.render(7, 9)
+    return image, texts
+
+
+def test_side_labels_match_the_sky(sample_config, mock_providers):
+    # An early sun has crossed south already, so it sits to the right (west).
+    _, texts = _drawn_texts(_analemma_view(sample_config, mock_providers, 5.2))
+    x_of = {text: xy[0] for xy, text in texts}
+    assert x_of["late"] < x_of["early"]
+
+
+def test_axes_are_labelled(sample_config, mock_providers):
+    _, texts = _drawn_texts(_analemma_view(sample_config, mock_providers, 5.2))
+    drawn = [text for _, text in texts]
+    assert "on time" in drawn
+    assert "55°" in drawn
+
+
+def test_todays_ring_sits_at_todays_offset_and_noon_height(
+    sample_config, mock_providers
+):
+    view = _analemma_view(sample_config, mock_providers, 5.2)
+    image, texts = _drawn_texts(view)
+    center_x, center_y, scale_x, scale_y = 120, 45 + 95, 50, 170
+    ring = (dot_x(5.2, center_x, scale_x), dot_y(35.5, center_y, scale_y))
+    assert image.getpixel(ring) == view.get_theme().text_primary
+    assert "5 min" in [text for _, text in texts]
+
+
+def test_no_offset_label_when_the_sun_is_on_time(sample_config, mock_providers):
+    _, texts = _drawn_texts(_analemma_view(sample_config, mock_providers, 0.4))
+    assert "0 min" not in [text for _, text in texts]  # the box still says 0.4 min
+
+
+def test_no_ring_without_todays_numbers(sample_config, mock_providers):
+    view = _analemma_view(sample_config, mock_providers, 5.2)
+    mock_providers.solar.get_sun_times.return_value = None
+    image, texts = _drawn_texts(view)
+    ring = (dot_x(5.2, 120, 50), dot_y(35.5, 140, 170))
+    assert image.getpixel(ring) != view.get_theme().text_primary
+    assert "5 min" not in [text for _, text in texts]
 
 
 def test_vertical_axis_keeps_its_span_when_the_dots_fit_inside():
