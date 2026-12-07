@@ -19,7 +19,6 @@ const ELEVATION_SPAN = 47;
 const DOT_R = 2;
 const RING_R = 6;
 const LABEL_GAP = 3;
-const AXIS_RIGHT = 210;
 // Early is to the right, as in the sky: an early sun has already crossed south.
 const xAt = (minutes) => CX + (minutes / MINUTES_SPAN) * SCALE_X;
 const yAt = (elevation) => CY - ((elevation - ELEVATION_MID) / ELEVATION_SPAN) * SCALE_Y;
@@ -84,9 +83,9 @@ function diagram(charts) {
       <text x="${CX}" y="${n(winterY)}" text-anchor="middle" style="fill:var(--accent-cool)">winter</text>
       <text x="5" y="${CY - 4}">Sun</text><text x="5" y="${CY + 16}">late</text>
       <text x="235" y="${CY - 4}" text-anchor="end">Sun</text><text x="235" y="${CY + 16}" text-anchor="end">early</text>
-      <text x="${AXIS_RIGHT - LABEL_GAP}" y="${CY - LABEL_GAP}" text-anchor="end">${ELEVATION_MID}°</text>
+      <text x="${CX - LABEL_GAP}" y="${CY + LABEL_GAP}" text-anchor="end" dominant-baseline="hanging">${ELEVATION_MID}°</text>
       <line class="axis" x1="${CX}" y1="${n(axisTop)}" x2="${CX}" y2="${n(axisBottom)}"/>
-      <line class="axis" x1="30" y1="${CY}" x2="${AXIS_RIGHT}" y2="${CY}"/>
+      <line class="axis" x1="30" y1="${CY}" x2="210" y2="${CY}"/>
       ${body}
     </svg>`;
 }
@@ -98,9 +97,9 @@ function dots(points, seasons) {
 }
 
 // Today's ring at today's own offset and noon height, with a line across to
-// the axis labelled with the offset. The wide lower loop has room for the
-// label above the line; the narrow upper loop doesn't, so there it goes
-// outside the ring, away from the axis.
+// the axis labelled with the offset. In the wide lower loop the label runs
+// from the axis along the top of the line; the narrow upper loop has no room,
+// so there it goes outside the ring, away from the axis.
 function todayMark(analemma) {
   const minutes = analemma?.equation_of_time;
   const elevation = analemma?.today?.noon_elevation;
@@ -110,7 +109,7 @@ function todayMark(analemma) {
   const label = offsetLabel(minutes);
   const side = RING_R + LABEL_GAP;
   const place = y > CY
-    ? `x="${n((x + CX) / 2)}" y="${n(y - RING_R)}" text-anchor="middle"`
+    ? `x="${x > CX ? CX + LABEL_GAP : CX - LABEL_GAP}" y="${n(y - RING_R)}"${x > CX ? "" : ' text-anchor="end"'}`
     : x > CX
       ? `x="${n(x + side)}" y="${n(y)}" dominant-baseline="middle"`
       : `x="${n(x - side)}" y="${n(y)}" text-anchor="end" dominant-baseline="middle"`;

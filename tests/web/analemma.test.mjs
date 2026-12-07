@@ -103,6 +103,10 @@ test("the axes say what they are", () => {
   assertShows(render(samplePage(), NOW), [">on time<", ">55°<"]);
 });
 
+test("'55°' sits in the corner below and left of the crossing", () => {
+  assertShows(render(samplePage(), NOW), ['<text x="117" y="98" text-anchor="end" dominant-baseline="hanging">55°</text>']);
+});
+
 test("'on time' sits in the lower loop, halfway down the axis below the crossing", () => {
   const data = samplePage();
   data.charts.analemma.points = [
@@ -121,9 +125,12 @@ test("in the narrow upper loop the offset label goes outside the ring", () => {
   assertShows(render(data, NOW), ['<text x="139" y="9.3" dominant-baseline="middle">3 min</text>']);
 });
 
-test("in the wide lower loop the offset label sits above the line", () => {
-  // Sample: ring at (162.4, 136.2), below the crossing.
-  assertShows(render(samplePage(), NOW), ['<text x="141.2" y="130.2" text-anchor="middle">13 min</text>']);
+test("in the wide lower loop the offset label runs from the axis along the line", () => {
+  // Sample: ring at (162.4, 136.2), below the crossing and right of the axis.
+  const data = samplePage();
+  assertShows(render(data, NOW), ['<text x="123" y="130.2">13 min</text>']);
+  data.charts.analemma.equation_of_time = -6; // late: left of the axis
+  assertShows(render(data, NOW), ['<text x="117" y="130.2" text-anchor="end">6 min</text>']);
 });
 
 test("while the charts load it draws bare axes; without analemma data it says so", () => {

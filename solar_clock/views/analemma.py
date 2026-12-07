@@ -168,7 +168,6 @@ class AnalemmaView(BaseView):
         theme = self.get_theme()
         font_tiny = self.get_font(FontSize.AXIS_LABEL)
         seasons = self._season_colors(theme)
-        right_label_x = 200
         axis = theme.text_tertiary
 
         top, bottom = vertical
@@ -189,14 +188,15 @@ class AnalemmaView(BaseView):
         )
         draw.text((5, center_y - 5), "Sun", fill=axis, font=font_tiny)
         draw.text((5, center_y + 8), "late", fill=axis, font=font_tiny)
-        draw.text((right_label_x, center_y - 5), "Sun", fill=axis, font=font_tiny)
-        draw.text((right_label_x, center_y + 8), "early", fill=axis, font=font_tiny)
+        draw.text((200, center_y - 5), "Sun", fill=axis, font=font_tiny)
+        draw.text((200, center_y + 8), "early", fill=axis, font=font_tiny)
+        # The crossing is at 55° and on time; its lower-left corner is free.
         draw.text(
-            (right_label_x - LABEL_GAP, center_y - LABEL_GAP),
+            (center_x - LABEL_GAP, center_y + LABEL_GAP),
             f"{ELEVATION_MID}°",
             fill=axis,
             font=font_tiny,
-            anchor="rd",
+            anchor="ra",
         )
 
     def _draw_today(
@@ -213,10 +213,13 @@ class AnalemmaView(BaseView):
         label = offset_label(minutes)
         if label is not None:
             draw.line([(x, y_pos), (center_x, y_pos)], fill=theme.accent_sun, width=1)
-            # The wide lower loop has room for the label above the line; the
-            # narrow upper loop doesn't, so there it goes outside the ring.
-            if y_pos > center_y:
-                xy, anchor = ((x + center_x) // 2, y_pos - RING_RADIUS), "md"
+            # In the wide lower loop the label runs from the axis along the top
+            # of the line; the narrow upper loop has no room, so there it goes
+            # outside the ring, away from the axis.
+            if y_pos > center_y and x > center_x:
+                xy, anchor = (center_x + LABEL_GAP, y_pos - RING_RADIUS), "ld"
+            elif y_pos > center_y:
+                xy, anchor = (center_x - LABEL_GAP, y_pos - RING_RADIUS), "rd"
             elif x > center_x:
                 xy, anchor = (x + RING_RADIUS + LABEL_GAP, y_pos), "lm"
             else:
