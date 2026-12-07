@@ -116,7 +116,7 @@ function todayMark(analemma) {
   const offset = label === null
     ? ""
     : `<line class="offset" x1="${n(x)}" y1="${n(y)}" x2="${CX}" y2="${n(y)}" style="stroke:var(--accent-sun)"/>`
-      + `<text ${place}>${label}</text>`;
+      + `<text ${place} style="fill:var(--text-secondary)">${label}</text>`;
   return `${offset}<circle cx="${n(x)}" cy="${n(y)}" r="${RING_R}" style="fill:var(--text-primary);stroke:var(--accent-sun)"/>`;
 }
 

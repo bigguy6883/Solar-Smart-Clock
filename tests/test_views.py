@@ -475,6 +475,8 @@ def test_offset_label_is_whole_minutes_and_skips_zero(minutes, label):
 
 def _analemma_view(sample_config, mock_providers, minutes):
     """The view with two weekly dots, today's offset and a 35.5° noon sun."""
+    mock_providers.solar.location.longitude = -75.0  # average noon 12:00
+    mock_providers.solar.tz = ZoneInfo("America/New_York")
     mock_providers.lunar.get_analemma_data.return_value = [
         AnalemmaPoint(
             elevation=78.4, equation_of_time=-1.2, date=datetime.date(2026, 6, 18)
@@ -569,10 +571,10 @@ def test_noon_height_text():
 
 
 def test_boxes_show_todays_noon(sample_config, mock_providers):
-    # Mock noon 12:30, 5.2 min early, noon sun 35.5°, weekly dots 31.6°–78.4°.
+    # Mock noon 12:30 at 75°W, noon sun 35.5°, weekly dots 31.6°–78.4°.
     _, texts = _drawn_texts(_analemma_view(sample_config, mock_providers, 5.2))
     drawn = [text for _, text in texts]
-    assert "Noon 12:30 (avg 12:35)" in drawn
+    assert "Noon 12:30 (avg 12:00)" in drawn
     assert "Noon 35.5° · year 32–78°" in drawn
 
 

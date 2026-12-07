@@ -342,7 +342,8 @@ class WebDataService:
         return {
             "solar_noon": iso(numbers.solar_noon, self._tz),
             "average_noon": iso(numbers.average_noon, self._tz),
-            "noon_elevation": round(numbers.noon_elevation, 2),
-            "year_low": round(numbers.year_low, 2),
-            "year_high": round(numbers.year_high, 2),
+            # Unrounded: the page rounds them once, as the TFT does.
+            "noon_elevation": numbers.noon_elevation,
+            "year_low": numbers.year_low,
+            "year_high": numbers.year_high,
         }

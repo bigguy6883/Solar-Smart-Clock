@@ -11,7 +11,6 @@ from solar_clock.data.analemma_today import analemma_today
 from solar_clock.data.lunar import AnalemmaPoint
 
 NY = ZoneInfo("America/New_York")
-MINUTE = datetime.timedelta(minutes=1)
 
 
 @pytest.fixture(scope="module")
@@ -25,15 +24,12 @@ def providers():
 def test_winter_day(providers):
     today = analemma_today(*providers, datetime.date(2026, 12, 7))
     assert today is not None
-    assert 7.5 < today.equation_of_time < 8.7  # early December: sun ~8 min early
-    assert today.average_noon - today.solar_noon == datetime.timedelta(
-        minutes=today.equation_of_time
-    )
+    assert 8.2 < today.equation_of_time < 9  # early December: sun ~8.6 min early
     # 84°W is 9° west of EST's 75°W meridian: average noon is 36 min after 12:00.
-    assert (
-        abs(today.average_noon - datetime.datetime(2026, 12, 7, 12, 36, tzinfo=NY))
-        < MINUTE
-    )
+    assert today.average_noon == datetime.datetime(2026, 12, 7, 12, 36, tzinfo=NY)
+    # The sun runs that early: solar noon is the equation of time before it.
+    gap = (today.average_noon - today.solar_noon).total_seconds() / 60
+    assert abs(gap - today.equation_of_time) < 0.5
     assert 32 < today.noon_elevation < 33  # 90 - 35 - 22.6° declination
     assert 31 < today.year_low < 32  # 90 - 35 - 23.4
     assert 78 < today.year_high < 79  # 90 - 35 + 23.4
@@ -42,14 +38,25 @@ def test_winter_day(providers):
 def test_summer_time_moves_average_noon_an_hour(providers):
     today = analemma_today(*providers, datetime.date(2026, 6, 21))
     assert today is not None
-    assert (
-        abs(today.average_noon - datetime.datetime(2026, 6, 21, 13, 36, tzinfo=NY))
-        < MINUTE
-    )
+    assert today.average_noon == datetime.datetime(2026, 6, 21, 13, 36, tzinfo=NY)
+
+
+def test_average_noon_is_the_same_clock_time_all_year(providers):
+    days = [
+        datetime.date(2026, 1, 1) + datetime.timedelta(days=d) for d in range(0, 365, 9)
+    ]
+    times = {
+        analemma_today(*providers, day).average_noon.replace(tzinfo=None).time()
+        for day in days
+        if not 3 <= day.month <= 11  # standard time only
+    }
+    assert times == {datetime.time(12, 36)}
 
 
 def _mocks(missing: str):
     solar = MagicMock()
+    solar.location.longitude = -84.0
+    solar.tz = NY
     solar.get_sun_times.return_value = MagicMock(
         noon=datetime.datetime(2026, 12, 7, 12, 28, tzinfo=NY)
     )

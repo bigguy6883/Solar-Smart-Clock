@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from solar_clock.data import analemma_today
 from solar_clock.data.weather import AirQuality, CurrentWeather, DailyForecast
 from solar_clock.views.theme import Theme, ThemeManager
 from solar_clock.web_api import CHART_RETRY_SECONDS, WebDataService, hex_color, iso
@@ -218,11 +219,22 @@ def test_build_charts_is_json_with_every_section(charts_service):
     solar_noon = datetime.datetime.fromisoformat(today["solar_noon"])
     average_noon = datetime.datetime.fromisoformat(today["average_noon"])
     assert solar_noon.date() == OCT_8
-    # Each time is cut to the second, so their gap can be a second off.
+    # New York's mean noon: 12:00 UTC plus 4 min per degree west, in EDT.
+    assert today["average_noon"] == "2026-10-08T12:56:01-04:00"
+    # Solar noon comes the equation of time before it.
     gap = (average_noon - solar_noon).total_seconds() / 60
-    assert abs(gap - analemma["equation_of_time"]) <= 1 / 60
+    assert abs(gap - analemma["equation_of_time"]) < 0.5
     assert 43 < today["noon_elevation"] < 44.5  # New York, 8 Oct
     assert today["year_low"] < today["noon_elevation"] < today["year_high"]
+
+
+def test_analemma_today_numbers_are_not_rounded(charts_service):
+    # The page rounds them itself, as the TFT does; rounding twice can differ.
+    sent = charts_service.build_charts()["analemma"]["today"]
+    numbers = analemma_today(charts_service._solar, charts_service._lunar, OCT_8)
+    assert sent["noon_elevation"] == numbers.noon_elevation
+    assert sent["year_low"] == numbers.year_low
+    assert sent["year_high"] == numbers.year_high
 
 
 def test_analemma_today_is_null_without_sun_times(charts_service):
