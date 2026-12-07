@@ -11,8 +11,10 @@ export const title = "Analemma";
 // time is 50 units across, and 47° of noon elevation around 55° is 170 units.
 const CX = 120;
 const CY = 95;
+const SCALE_Y = 170;
+const DOT_R = 2;
 const xAt = (minutes) => CX + (minutes / 15) * 50;
-const yAt = (elevation) => CY - ((elevation - 55) / 47) * 170;
+const yAt = (elevation) => CY - ((elevation - 55) / 47) * SCALE_Y;
 
 const SEASONS = [
   ["Sp", "spring", "var(--accent-green)"],
@@ -59,12 +61,16 @@ function diagram(charts, today) {
   const summerY = Math.min(10, Math.floor(Math.min(...heights)) - 10);
   const winterY = Math.max(206, Math.ceil(Math.max(...heights)) + 16);
   const top = summerY - 10;
+  // The axis keeps its usual span, centred on the crossing, and reaches past
+  // any dot beyond it.
+  const axisTop = Math.min(CY - SCALE_Y / 2, ...heights.map((y) => y - DOT_R));
+  const axisBottom = Math.max(CY + SCALE_Y / 2, ...heights.map((y) => y + DOT_R));
   return `<svg class="chart analemma-chart" viewBox="0 ${n(top)} 240 ${n(winterY + 6 - top)}" role="img" aria-label="Analemma: the noon sun through the year">
       <text x="${CX}" y="${n(summerY)}" text-anchor="middle" style="fill:var(--accent-sun)">Summer</text>
       <text x="${CX}" y="${n(winterY)}" text-anchor="middle" style="fill:var(--accent-cool)">winter</text>
       <text x="5" y="${CY - 4}">Sun</text><text x="5" y="${CY + 16}">early</text>
       <text x="235" y="${CY - 4}" text-anchor="end">Sun</text><text x="235" y="${CY + 16}" text-anchor="end">late</text>
-      <line class="axis" x1="${CX}" y1="20" x2="${CX}" y2="190"/>
+      <line class="axis" x1="${CX}" y1="${n(axisTop)}" x2="${CX}" y2="${n(axisBottom)}"/>
       <line class="axis" x1="30" y1="${CY}" x2="210" y2="${CY}"/>
       ${body}
     </svg>`;
@@ -75,7 +81,7 @@ function dots(points, seasons, today) {
   const circles = points.map((point) => {
     // As on the TFT, the last sample within a week of today is "today".
     if (Math.abs(daysBetween(point.date, today)) < 7) nearest = point;
-    return `<circle cx="${n(xAt(point.equation_of_time))}" cy="${n(yAt(point.elevation))}" r="2" style="fill:${seasonColor(point.date, seasons)}"/>`;
+    return `<circle cx="${n(xAt(point.equation_of_time))}" cy="${n(yAt(point.elevation))}" r="${DOT_R}" style="fill:${seasonColor(point.date, seasons)}"/>`;
   });
   const todayDot = nearest
     ? `<circle cx="${n(xAt(nearest.equation_of_time))}" cy="${n(yAt(nearest.elevation))}" r="6" style="fill:var(--text-primary);stroke:var(--accent-sun)"/>`

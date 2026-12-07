@@ -16,7 +16,12 @@ from solar_clock.views.colors import MOON_YELLOW
 from solar_clock.views.moon import MoonView
 from solar_clock.views.solar import SolarView
 from solar_clock.data.lunar import SolsticeEquinox
-from solar_clock.views.analemma import AnalemmaView, season_of
+from solar_clock.views.analemma import (
+    DOT_RADIUS,
+    AnalemmaView,
+    season_of,
+    vertical_axis_span,
+)
 
 
 class TestViewManager:
@@ -409,6 +414,15 @@ class TestAnalemmaView:
         assert view.name == "analemma"
         assert view.title == "Analemma"
 
+    def test_vertical_axis_is_centred_on_horizontal_axis(self, view):
+        """The figure is centred on the crossing, so the vertical axis must be too."""
+        image = view.render(7, 9)
+        axis = view.get_theme().text_tertiary
+        pixels = image.load()
+        column = [y for y in range(image.height) if pixels[120, y] == axis]
+        row = next(y for y in range(image.height) if pixels[60, y] == axis)
+        assert row - column[0] == column[-1] - row
+
     def test_renders_without_lunar_data(self, sample_config):
         """Test analemma view renders without lunar provider."""
         providers = DataProviders(weather=None, solar=None, lunar=None)
@@ -439,6 +453,15 @@ def test_analemma_seasons_turn_at_the_solstices_and_equinoxes(day, season):
         winter_solstice=datetime.date(2026, 12, 21),
     )
     assert season_of(day, dates) == season
+
+
+def test_vertical_axis_keeps_its_span_when_the_dots_fit_inside():
+    assert vertical_axis_span(140, 85, [60, 140, 220]) == (55, 225)
+
+
+def test_vertical_axis_reaches_past_dots_outside_its_span():
+    top, bottom = vertical_axis_span(140, 85, [50, 140, 231])
+    assert (top, bottom) == (50 - DOT_RADIUS, 231 + DOT_RADIUS)
 
 
 def test_weather_description_truncation_uses_binary_search():

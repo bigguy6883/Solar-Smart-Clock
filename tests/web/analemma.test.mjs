@@ -121,3 +121,25 @@ test("a figure that fits leaves the labels where the TFT has them", () => {
   data.charts = null; // still loading: nothing to dodge
   assertShows(render(data, NOW), fits);
 });
+
+test("the vertical axis is centred where the figure is", () => {
+  // The dots' scale gives 170 units to the figure's 47°, so half goes each way.
+  const axis = '<line class="axis" x1="120" y1="10" x2="120" y2="180"/>';
+  const data = samplePage();
+  data.charts.analemma.points = [
+    { date: "2026-06-18", elevation: 77, equation_of_time: 0 }, // y 15.4
+    { date: "2026-12-24", elevation: 33, equation_of_time: 0 }, // y 174.6
+  ];
+  assertShows(render(data, NOW), [axis]);
+  data.charts = null; // still loading: no dots
+  assertShows(render(data, NOW), [axis]);
+});
+
+test("the vertical axis reaches past any dot outside it, by a dot's radius", () => {
+  const data = samplePage();
+  data.charts.analemma.points = [
+    { date: "2026-06-18", elevation: 78.72, equation_of_time: -1.15 }, // the year's highest: y 9.2
+    { date: "2026-12-24", elevation: 25.9, equation_of_time: 0 }, // y 200.3
+  ];
+  assertShows(render(data, NOW), ['<line class="axis" x1="120" y1="7.2" x2="120" y2="202.3"/>']);
+});

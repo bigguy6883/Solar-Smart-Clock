@@ -7,6 +7,8 @@ from ..data.lunar import SolsticeEquinox
 from .base import BaseView, UPDATE_HOURLY, FontSize
 from .colors import WHITE, ORANGE
 
+DOT_RADIUS = 2  # Each weekly sample's dot, in pixels
+
 
 def season_of(day: datetime.date, dates: SolsticeEquinox) -> str:
     """The astronomical season of a day, turning at its year's solstices and equinoxes."""
@@ -17,6 +19,21 @@ def season_of(day: datetime.date, dates: SolsticeEquinox) -> str:
     if dates.fall_equinox <= day < dates.winter_solstice:
         return "fall"
     return "winter"
+
+
+def vertical_axis_span(
+    center_y: int, half_height: int, dot_ys: list[int]
+) -> tuple[int, int]:
+    """Ends of the vertical axis: its usual span, stretched past any dot outside it."""
+    top = min([center_y - half_height] + [y - DOT_RADIUS for y in dot_ys])
+    bottom = max([center_y + half_height] + [y + DOT_RADIUS for y in dot_ys])
+    return top, bottom
+
+
+def dot_y(elevation: float, center_y: int, scale_y: int) -> int:
+    """A noon elevation's height on the diagram."""
+    # Centered on mid-elevation, ~55° for lat 35°N; range ~32° to 79° = 47° span
+    return center_y - int((elevation - 55) / 47 * scale_y)
 
 
 class AnalemmaView(BaseView):
@@ -77,39 +94,41 @@ class AnalemmaView(BaseView):
         draw.text((200, center_y - 5), "Sun", fill=theme.text_tertiary, font=font_tiny)
         draw.text((200, center_y + 8), "late", fill=theme.text_tertiary, font=font_tiny)
 
-        # Draw axis lines
+        lunar = self.providers.lunar
+        available = lunar is not None and lunar.available
+        points = lunar.get_analemma_data() if lunar is not None and available else []
+        dot_ys = [dot_y(point.elevation, center_y, scale_y) for point in points]
+
+        # Draw axis lines. scale_y spans the figure's full height, centred on
+        # center_y, so the vertical axis reaches half of it either way, and
+        # further if a dot lies beyond.
+        top, bottom = vertical_axis_span(center_y, scale_y // 2, dot_ys)
         draw.line(
-            [(center_x, y + 20), (center_x, y + 190)], fill=theme.text_tertiary, width=1
+            [(center_x, top), (center_x, bottom)], fill=theme.text_tertiary, width=1
         )
         draw.line([(30, center_y), (210, center_y)], fill=theme.text_tertiary, width=1)
 
-        if self.providers.lunar is None or not self.providers.lunar.available:
+        if lunar is None or not available:
             self.render_centered_message(draw, "Data unavailable")
             return
 
-        # Get analemma data points
-        points = self.providers.lunar.get_analemma_data()
         if not points:
             return
 
         # Draw the figure-8 with seasonal colors
         today = datetime.date.today()
         today_point = None
-        dates = self.providers.lunar.get_solstice_equinox(points[0].date.year)
+        dates = lunar.get_solstice_equinox(points[0].date.year)
 
-        for i, point in enumerate(points):
+        for point, y_pos in zip(points, dot_ys):
             # Map equation of time (-15 to +15 min) to x
             x = center_x + int((point.equation_of_time / 15) * scale_x)
-
-            # Map elevation to y (centered on mid-elevation, ~55° for lat 35°N)
-            # Range is approximately 32° to 79° = 47° span
-            elev_normalized = (point.elevation - 55) / 47  # Center on 55°, span 47°
-            y_pos = center_y - int(elev_normalized * scale_y)
 
             color = seasons[season_of(point.date, dates)]
 
             # Draw point
-            draw.ellipse([(x - 2, y_pos - 2), (x + 2, y_pos + 2)], fill=color)
+            r = DOT_RADIUS
+            draw.ellipse([(x - r, y_pos - r), (x + r, y_pos + r)], fill=color)
 
             # Check if this is close to today
             days_diff = abs((point.date - today).days)
