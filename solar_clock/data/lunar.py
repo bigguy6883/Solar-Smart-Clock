@@ -268,8 +268,10 @@ class LunarProvider:
             date = datetime.date.today()
 
         try:
-            # Set date to noon UTC on the shared prime-meridian observer
-            dt = datetime.datetime(date.year, date.month, date.day, 12, 0)
+            # Start at midnight UTC on the shared prime-meridian observer, so
+            # the next transit is that day's own. (Starting at noon skipped to
+            # the next day's whenever the sun was early and had crossed first.)
+            dt = datetime.datetime(date.year, date.month, date.day, 0, 0)
             self._eot_observer.date = dt
 
             # Find when sun transits (crosses meridian)

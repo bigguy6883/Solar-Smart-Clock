@@ -270,6 +270,31 @@ class TestLunarProvider:
         if times.moonset is not None:
             assert times.moonset >= local_midnight
 
+    @pytest.mark.parametrize(
+        "day",
+        [
+            datetime.date(2026, 2, 11),  # sun late, most of the year
+            datetime.date(2026, 5, 14),  # sun early, spring
+            datetime.date(2026, 6, 21),  # sun late
+            datetime.date(2026, 12, 7),  # sun early and changing ~0.6 min a day
+            datetime.date(2026, 12, 22),  # sun early and changing ~0.5 min a day
+        ],
+    )
+    def test_equation_of_time_is_that_days_own(self, provider, day):
+        """Matches astral's solar noon at Greenwich on the same day, early or late."""
+        if not provider.available:
+            pytest.skip("ephem not available")
+        from astral import LocationInfo
+        from astral.sun import noon
+
+        greenwich = LocationInfo("Greenwich", "UK", "UTC", 51.48, 0.0)
+        transit = noon(greenwich.observer, date=day)
+        expected = 12 * 60 - (transit.hour * 60 + transit.minute + transit.second / 60)
+        # Astral's simpler formula differs by up to 0.25 min in December, when
+        # the equation of time changes fastest; a day off (the old bug) is
+        # 0.5 min or more there.
+        assert abs(provider.get_equation_of_time(day) - expected) < 0.3
+
     def test_eot_observer_created_once(self, provider):
         """get_equation_of_time() must reuse _eot_observer."""
         if not provider.available:
